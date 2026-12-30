@@ -1,0 +1,20 @@
+{
+  "types": {
+    "mahasiswa": { "name": "Mahasiswa", "own": 0.25, "wants": ["kasur", "parkir"], "tenors": [6, 12], "budget": 0.95, "minArea": 0 },
+    "karyawan": { "name": "Karyawan kantor", "own": 0.45, "wants": ["ac", "kamar_mandi"], "tenors": [3, 6], "budget": 1.12, "minArea": 0 },
+    "pabrik": { "name": "Pekerja pabrik", "own": 0.4, "wants": ["parkir", "dapur"], "tenors": [1, 3], "budget": 0.98, "minArea": 0 },
+    "keluarga": { "name": "Keluarga muda", "own": 0.7, "wants": ["dapur", "kamar_mandi"], "tenors": [12], "budget": 1.06, "minArea": 18 },
+    "pedagang": { "name": "Pedagang", "own": 0.6, "wants": ["dapur", "token"], "tenors": [1, 3], "budget": 1.0, "minArea": 0 }
+  },
+  "women": ["Wulan", "Tari", "Fitri", "Lestari", "Dewi", "Mega", "Ayu", "Nisa", "Rani", "Sari", "Putri", "Indah", "Citra", "Melati", "Yuni", "Ratna", "Wati", "Laras", "Kartini", "Nurul"],
+  "names": ["Rizky", "Wulan", "Bagas", "Tari", "Yanto", "Fitri", "Agus", "Lestari", "Iwan", "Dewi", "Hendra", "Mega", "Slamet", "Ayu", "Joko", "Nisa", "Ucok", "Rani", "Toni", "Sari", "Asep", "Putri", "Bayu", "Indah", "Citra", "Dimas", "Melati", "Eko", "Yuni", "Fajar", "Ratna", "Galih", "Wati", "Hasan", "Laras", "Imam", "Kartini", "Rudi", "Nurul", "Surya"],
+  "excuses": [
+    { "text": "Dompet saya hilang di angkot, Pak. Semua uang sewa ada di situ.", "genuine": false, "evidence": "Ada motor baru dengan plastik jok yang belum dilepas.", "prop": "motor" },
+    { "text": "Kantor belum gajian, Pak. Katanya sistemnya lagi error.", "genuine": false, "evidence": "Ada kardus TV 43 inci. Tanggal di struknya kemarin.", "prop": "kardus" },
+    { "text": "Kucing saya sakit, Pak. Biaya dokternya mahal sekali.", "genuine": false, "evidence": "Tidak ada kucing. Yang ada tumpukan bungkus makanan pesan antar.", "prop": "kardus" },
+    { "text": "Besok, Pak. Transferan saya nyangkut.", "genuine": false, "evidence": "Ada motor baru, lengkap dengan helm yang senada.", "prop": "motor" },
+    { "text": "Ibu saya dirawat, Pak. Uangnya kepakai buat rumah sakit.", "genuine": true, "evidence": "Ada kantong obat dan kuitansi rumah sakit. Ceritanya benar.", "prop": "obat" },
+    { "text": "Saya baru kena PHK, Pak. Lagi cari kerja ke mana-mana.", "genuine": true, "evidence": "Ada map lamaran kerja dan surat PHK. Ceritanya benar.", "prop": "obat" },
+    { "text": "Dagangan lagi sepi, Pak. Bulan ini betul-betul seret.", "genuine": true, "evidence": "Ada karung stok yang belum laku. Ceritanya benar.", "prop": "obat" }
+  ]
+}

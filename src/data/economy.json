@@ -1,0 +1,23 @@
+{
+  "startCash": 3000000,
+  "startReputation": 30,
+  "daysPerMonth": 30,
+  "ratePerM2": 35000,
+  "priceMin": 0.8,
+  "priceMax": 1.3,
+  "tenors": [1, 3, 6, 12],
+  "upkeepPerDoor": 50000,
+  "sharedBills": 100000,
+  "livingCost": 1000000,
+  "loanAmount": 2000000,
+  "loanInstallment": 500000,
+  "resaleFactor": 0.5,
+  "installment": { "down": 0.4, "months": 12, "markup": 0.1 },
+  "tidyMonthReputation": 2,
+  "maxRemoteApplicants": 4,
+  "maxLocalApplicants": 6,
+  "fullSet": ["kasur", "lemari", "meja", "kipas", "kompor"],
+  "fullSetBonus": 100000,
+  "secondsPerDayExplore": 240,
+  "secondsPerDayFast": 5
+}

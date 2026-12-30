@@ -1,0 +1,5 @@
+[
+  { "id": 1, "name": "K-01", "area": 20, "facilities": [] },
+  { "id": 2, "name": "K-02", "area": 20, "facilities": ["kamar_mandi"] },
+  { "id": 3, "name": "K-03", "area": 20, "facilities": ["kamar_mandi", "dapur"] }
+]

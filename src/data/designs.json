@@ -1,0 +1,17 @@
+{
+  "plots": [
+    { "name": "Lahan Kiri Depan", "rooms": 2 }, { "name": "Lahan Kiri Belakang", "rooms": 2 }, { "name": "Lahan Dekat Gapura", "rooms": 3 },
+    { "name": "Lahan Kanan Depan", "rooms": 2 }, { "name": "Lahan Kanan Tengah", "rooms": 2 }, { "name": "Lahan Kanan Belakang", "rooms": 2 }
+  ],
+  "designs": {
+    "petak": { "name": "Petak Kampung", "floors": 1, "perDoor": 5000000, "days": 6, "facilities": [], "about": "Genteng merah dan teras kayu, serasi dengan deret lama. Paling murah dan paling cepat jadi." },
+    "modern": { "name": "Petak Modern", "floors": 1, "perDoor": 8000000, "days": 9, "facilities": ["kamar_mandi", "dapur", "keramik"], "about": "Atap datar, kisi kayu, dan jendela lebar. Sudah ada kamar mandi, dapur, dan keramik." },
+    "susun": { "name": "Kontrakan Dua Lantai", "floors": 2, "perDoor": 5500000, "days": 14, "facilities": ["kamar_mandi"], "about": "Pintunya dua kali lipat di tanah yang sama. Modalnya besar, sewanya paling banyak." }
+  },
+  "phases": [
+    { "name": "Pondasi", "until": 0.18, "text": "Tukang menggali dan mengecor pondasi.", "load": "Batu kali, pasir, dan semen" },
+    { "name": "Dinding", "until": 0.55, "text": "Bata naik baris demi baris.", "load": "Bata merah dan semen" },
+    { "name": "Atap", "until": 0.78, "text": "Rangka dan penutup atap dipasang.", "load": "Balok kayu dan penutup atap" },
+    { "name": "Finishing", "until": 1, "text": "Diplester, dicat, lalu dipasang pintu dan jendela.", "load": "Cat, keramik, dan pintu" }
+  ]
+}

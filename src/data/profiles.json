@@ -1,0 +1,22 @@
+{
+  "surnames": ["Pratama", "Saputra", "Hidayat", "Nugroho", "Setiawan", "Ramadhan", "Kurniawan", "Wijaya", "Santoso", "Maulana", "Firmansyah", "Gunawan"],
+  "surnamesWomen": ["Lestari", "Rahayu", "Wulandari", "Puspita", "Anggraini", "Handayani", "Safitri", "Maharani", "Astuti", "Permata", "Oktaviani", "Kartika"],
+  "cities": ["Brebes", "Tegal", "Garut", "Cirebon", "Solo", "Klaten", "Kebumen", "Padang", "Medan", "Lampung", "Madiun", "Tasikmalaya"],
+  "streets": ["Jl. Mawar", "Jl. Kenanga", "Gang Dahlia", "Jl. Cempaka", "Gang Teratai", "Jl. Flamboyan"],
+  "districts": ["Cakung", "Klender", "Ciracas", "Pulo Gadung", "Cipinang", "Kramat Jati", "Matraman"],
+  "owners": ["Bu Hajah Romlah", "Pak Tarno", "Bu Endang", "Pak Haji Mamat", "Bu Yuli", "Pak Sabar"],
+  "jobs": {
+    "mahasiswa": { "ktp": "Pelajar/Mahasiswa", "list": [["Mahasiswa teknik", "kampus di Rawamangun"], ["Mahasiswa akuntansi", "kampus di Salemba"], ["Mahasiswa keperawatan", "kampus di Cempaka Putih"]] },
+    "karyawan": { "ktp": "Karyawan swasta", "list": [["Staf administrasi", "kantor ekspedisi di Cawang"], ["Petugas layanan pelanggan", "kantor asuransi di Kuningan"], ["Desainer grafis", "percetakan di Matraman"]] },
+    "pabrik": { "ktp": "Buruh harian", "list": [["Operator mesin", "pabrik garmen di Cakung"], ["Petugas gudang", "pabrik biskuit di Pulo Gadung"], ["Bagian pengepakan", "pabrik sepatu di Cakung"]] },
+    "keluarga": { "ktp": "Karyawan swasta", "list": [["Teknisi AC", "bengkel servis di Klender"], ["Guru honorer", "sekolah dasar di Ciracas"], ["Sopir kantor", "kantor notaris di Cawang"]] },
+    "pedagang": { "ktp": "Pedagang", "list": [["Pedagang sayur", "Pasar Induk Kramat Jati"], ["Penjual bubur ayam", "depan stasiun Klender"], ["Pedagang pakaian", "Pasar Jatinegara"]] }
+  },
+  "reasons": ["Tempat lama kejauhan dari tempat saya beraktivitas, Pak.", "Kontrakan lama mau dipakai anak pemiliknya, Pak.", "Di sana sering banjir, Pak. Capek angkat kasur.", "Harga di sana baru naik, Pak."],
+  "badReasons": ["Ada salah paham sedikit sama pemilik lama, Pak. Biasalah.", "Pengin suasana baru saja, Pak. Nggak ada apa-apa kok.", "Pemilik lama orangnya kaku, Pak."],
+  "excuses": {
+    "asal": ["Oh itu alamat lama, Pak. Belum sempat saya urus.", "Itu alamat saudara saya, Pak. Hehe."],
+    "status": ["Eh... iya, Pak, sebenarnya sudah menikah. Takut nggak diterima.", "Baru saja menikah kok, Pak. Lupa bilang."],
+    "kerja": ["Sebenarnya lagi nunggu panggilan kerja, Pak.", "Itu... saya baru mau mulai kerja di sana, Pak."]
+  }
+}

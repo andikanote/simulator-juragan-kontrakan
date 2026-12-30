@@ -1,0 +1,15 @@
+{
+  "kasur": { "name": "Kasur", "kind": "perabot", "rent": 90000, "cost": 900000, "about": "Kasur, ranjang, dan bantal." },
+  "lemari": { "name": "Lemari baju", "kind": "perabot", "rent": 50000, "cost": 600000, "about": "Lemari kayu dua pintu." },
+  "meja": { "name": "Meja dan kursi", "kind": "perabot", "rent": 30000, "cost": 350000, "about": "Buat makan, kerja, atau belajar." },
+  "kipas": { "name": "Kipas angin", "kind": "perabot", "rent": 25000, "cost": 250000, "about": "Jakarta panas, ini wajib." },
+  "kompor": { "name": "Kompor dan rak piring", "kind": "perabot", "rent": 40000, "cost": 450000, "about": "Kompor dua tungku dan raknya." },
+  "kulkas": { "name": "Kulkas", "kind": "perabot", "rent": 110000, "cost": 1500000, "about": "Kulkas satu pintu, hemat listrik." },
+  "dinding": { "name": "Dinding dan cat baru", "kind": "kamar", "rent": 60000, "cost": 800000, "about": "Tembok dirapikan dan dicat ulang." },
+  "keramik": { "name": "Lantai keramik", "kind": "kamar", "rent": 75000, "cost": 1000000, "about": "Lantai kamar dan teras dikeramik." },
+  "kamar_mandi": { "name": "Kamar mandi dalam", "kind": "kamar", "rent": 150000, "cost": 1500000, "about": "Tidak perlu antre pagi-pagi." },
+  "dapur": { "name": "Dapur", "kind": "kamar", "rent": 100000, "cost": 1000000, "about": "Meja dapur dan bak cuci piring." },
+  "ac": { "name": "AC", "kind": "layanan", "rent": 200000, "cost": 3000000, "about": "Dicari karyawan kantor." },
+  "token": { "name": "Meteran token sendiri", "kind": "layanan", "rent": 50000, "cost": 500000, "about": "Listrik dibayar penyewa sendiri." },
+  "parkir": { "name": "Parkir motor", "kind": "layanan", "rent": 50000, "cost": 400000, "about": "Tempat motor beratap dan aman." }
+}
