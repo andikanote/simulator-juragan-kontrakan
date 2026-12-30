@@ -32,7 +32,7 @@ export const U = {
 
 /** Jenis lapuk yang melintasi ubin tekstur. */
 type Age = 'dinding' | 'atap' | 'logam' | 'jalan' | 'lantai' | 'tanah';
-interface Opts { wet?: boolean; ground?: boolean; water?: boolean; windows?: boolean; tower?: boolean; sway?: number; tint?: boolean; age?: Age; env?: boolean; leaf?: boolean; person?: boolean; packed?: boolean; self?: number; vertex?: (s: string) => string; key?: string }
+interface Opts { wet?: boolean; ground?: boolean; water?: boolean; windows?: boolean; tower?: boolean; sway?: number; tint?: boolean; age?: Age; env?: boolean; leaf?: boolean; person?: boolean; /** Model bertekstur: hanya memakai tiga lampu karakter dan efek kehujanan. */ model?: boolean; packed?: boolean; self?: number; vertex?: (s: string) => string; key?: string }
 
 /** Angin yang sama untuk daun, kain, dan rumput: ayunan besar, lalu getar kecil. */
 export const WIND = `vec3 windAt(vec3 p, float flex) {
@@ -76,7 +76,7 @@ const AGE: Record<Age, string> = {
     vec4 n1 = texture2D(uNoise, vWPos.xz * 0.06), n2 = texture2D(uNoise, vWPos.xz * 0.27 + 0.3);
     diffuseColor.rgb *= 0.76 + n1.r * 0.38 + (n2.r - 0.5) * 0.16;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.175, 0.125), smoothstep(0.5, 0.85, n1.g) * 0.38 * (1.0 - uWet * 0.6));
-    float corner = max(max(smoothstep(17.8, 19.7, abs(vWPos.x)), smoothstep(18.0, 19.7, abs(vWPos.z)) * step(vWPos.z, 20.3)), smoothstep(23.0, 23.7, vWPos.z) * step(vWPos.z, 24.0));
+    float corner = smoothstep(23.0, 23.7, vWPos.z) * step(vWPos.z, 24.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.08, 0.03), smoothstep(0.4, 0.75, n2.g + corner * 0.35) * (corner * 0.7 + 0.12));`,
   tanah: `
     vec4 n1 = texture2D(uNoise, vWPos.xz * 0.07);
@@ -111,6 +111,7 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
       varying vec3 vWPos;
       ${o.person ? `varying float vKind; varying vec3 vRest, vBary; varying vec2 vCharUv; float clothFold = 0.0; vec4 charTex = vec4(0.5);
       uniform sampler2DArray uChar; uniform int uView, uPick, uSelf; uniform vec4 uWire; uniform float uChecker; uniform vec3 uKeyLight, uFillLight, uRimLight;` : ''}
+      ${o.model ? 'uniform vec3 uKeyLight, uFillLight, uRimLight;' : ''}
       uniform float uTime, uWet, uPool, uRain, uNight, uReflectOn, uProbeOn, uDetail;
       uniform vec4 uLamps[${MAX_LAMPS}];
       uniform int uLampCount;
@@ -141,10 +142,11 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
       f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         geoN = inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix);
         float up = smoothstep(0.35, 0.8, abs(geoN.y));
-        #ifdef USE_ROUGHNESSMAP
+        #if defined(USE_ROUGHNESSMAP) && ${o.model ? 0 : 1}
           cavity = smoothstep(0.02, 0.5, texelRoughness.r);
           diffuseColor.rgb *= 0.78 + cavity * 0.22;
         #endif
+        ${o.model ? 'roughnessFactor = max(0.32, roughnessFactor * (1.0 - uRain * 0.2)); diffuseColor.rgb *= 1.0 - uRain * 0.18;' : ''}
         ${o.age ? `{ ${AGE[o.age]} ${o.age === 'logam' ? 'roughnessFactor = mix(roughnessFactor, 0.95, rust);' : ''} }` : ''}
         ${o.person ? `{
           // 0 kulit, 1 kain, 2 rambut, 3 sepatu. Pola tenun dan pori hanya terlihat dari dekat.
@@ -217,12 +219,12 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
       .replace(/reflectedLight\.directDiffuse \+= irradiance/, `float rawNL = dot(geometryNormal, directLight.direction);
         vec3 soft = (vKind < 0.5 ? mix(vec3(dotNL), saturate((vec3(rawNL) + vec3(0.32, 0.12, 0.06)) / vec3(1.32, 1.12, 1.06)), 0.8) : vec3(dotNL)) * directLight.color;
         reflectedLight.directDiffuse += soft`));
-    if (o.person) f = f.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+    if (o.person || o.model) f = f.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         { IncidentLight three; three.visible = true;
           three.direction = normalize(vec3(0.62, 0.5, 0.6)); three.color = uKeyLight; RE_Direct(three, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
           three.direction = normalize(vec3(-0.8, 0.15, 0.6)); three.color = uFillLight; RE_Direct(three, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-          three.direction = normalize(vec3(-0.45, 0.6, -0.75)); three.color = uRimLight; RE_Direct(three, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }`)
-      .replace('#include <opaque_fragment>', `if (uView > 0 && (uPick < 0 || uPick == uSelf)) {
+          three.direction = normalize(vec3(-0.45, 0.6, -0.75)); three.color = uRimLight; RE_Direct(three, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }`);
+    if (o.person) f = f.replace('#include <opaque_fragment>', `if (uView > 0 && (uPick < 0 || uPick == uSelf)) {
           if (uView == 1) {
             // Garis di sisi segitiga dan titik di sudutnya, di atas permukaan aslinya.
             vec3 w = fwidth(vBary), e = smoothstep(vec3(0.0), w * 1.05, vBary); float edge = 1.0 - min(e.x, min(e.y, e.z)), m = max(vBary.x, max(vBary.y, vBary.z)), dot3 = smoothstep(1.0 - max(w.x, max(w.y, w.z)) * 2.4, 1.0, m) * (1.0 - smoothstep(0.06, 0.16, max(w.x, max(w.y, w.z))));

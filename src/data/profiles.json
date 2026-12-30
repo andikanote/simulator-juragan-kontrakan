@@ -12,11 +12,11 @@
     "keluarga": { "ktp": "Karyawan swasta", "list": [["Teknisi AC", "bengkel servis di Klender"], ["Guru honorer", "sekolah dasar di Ciracas"], ["Sopir kantor", "kantor notaris di Cawang"]] },
     "pedagang": { "ktp": "Pedagang", "list": [["Pedagang sayur", "Pasar Induk Kramat Jati"], ["Penjual bubur ayam", "depan stasiun Klender"], ["Pedagang pakaian", "Pasar Jatinegara"]] }
   },
-  "reasons": ["Tempat lama kejauhan dari tempat saya beraktivitas, Pak.", "Kontrakan lama mau dipakai anak pemiliknya, Pak.", "Di sana sering banjir, Pak. Capek angkat kasur.", "Harga di sana baru naik, Pak."],
-  "badReasons": ["Ada salah paham sedikit sama pemilik lama, Pak. Biasalah.", "Pengin suasana baru saja, Pak. Nggak ada apa-apa kok.", "Pemilik lama orangnya kaku, Pak."],
+  "reasons": ["Tempat lama kejauhan dari tempat saya beraktivitas, {juragan}.", "Kontrakan lama mau dipakai anak pemiliknya, {juragan}.", "Di sana sering banjir, {juragan}. Capek angkat kasur.", "Harga di sana baru naik, {juragan}."],
+  "badReasons": ["Ada salah paham sedikit sama pemilik lama, {juragan}. Biasalah.", "Pengin suasana baru saja, {juragan}. Nggak ada apa-apa kok.", "Pemilik lama orangnya kaku, {juragan}."],
   "excuses": {
-    "asal": ["Oh itu alamat lama, Pak. Belum sempat saya urus.", "Itu alamat saudara saya, Pak. Hehe."],
-    "status": ["Eh... iya, Pak, sebenarnya sudah menikah. Takut nggak diterima.", "Baru saja menikah kok, Pak. Lupa bilang."],
-    "kerja": ["Sebenarnya lagi nunggu panggilan kerja, Pak.", "Itu... saya baru mau mulai kerja di sana, Pak."]
+    "asal": ["Oh itu alamat lama, {juragan}. Belum sempat saya urus.", "Itu alamat saudara saya, {juragan}. Hehe."],
+    "status": ["Eh... iya, {juragan}, sebenarnya sudah menikah. Takut nggak diterima.", "Baru saja menikah kok, {juragan}. Lupa bilang."],
+    "kerja": ["Sebenarnya lagi nunggu panggilan kerja, {juragan}.", "Itu... saya baru mau mulai kerja di sana, {juragan}."]
   }
 }

@@ -8,19 +8,31 @@ import * as talkWith from '../sim/interview';
 import { clockText, guestCards, interviewView } from './interview';
 import type { Applicant, ClaimId, DesignId, DocId, Door, FacilityId, GameEvent, GameState, LocationId, MonthReport, QuestionId } from '../sim/types';
 import { kotaName, mapView, placeView, type Spot } from './map';
-import { ICONS } from './icons';
+import { ART, ICONS } from './icons';
+import { phoneView, type App } from './phone';
+import * as kontrakin from '../sim/kontrakin';
+import { NAME_MAX, cleanName, withName } from '../sim/owner';
+import { DESIGNS, PLOT_INFO, TOP_TIER, activeBuild, upgradesOf } from '../sim/build';
 import { advised, buildCard, plotView } from './plot';
 import { contents, priceLines, shopView, type Kind } from './shop';
 import { VIEWS } from '../world/inspect';
 import './style.css';
 
 const { rupiah } = sim;
+const PACES = Object.keys(economy.clockSpeed), LIMIT = ['hemat', '60', 'maks'], QUALITY = ['otomatis', 'ultra', 'tinggi', 'sedang', 'rendah'], CAMERAS = ['biasa', 'isometrik', 'sinematik'], SOUND = ['nyala', 'mati'];
+/** Tombol dan gunanya, untuk Settings. */
+const KEYS: [string, string][] = [
+  ['W A S D', 'Berjalan, bisa juga tombol panah'], ['Shift', 'Berlari, memakai stamina'], ['Geser', 'Memutar kamera, tahan klik lalu geser'], ['Roda', 'Zoom dengan roda mouse'],
+  ['E', 'Mengetuk pintu, bicara, memeriksa'], ['C', 'Ganti kamera'], ['X', 'Kecepatan waktu'], ['N', 'Menunggu'], ['B', 'Buku sewa'], ['T', 'Toko perabot'], ['P', 'Handphone dan Kontrak.in'],
+  ['M', 'Peta Jakarta'], ['H', 'Pulang atau ke kontrakan'], ['Esc', 'Jeda'],
+];
 const STATUS = { kosong: 'Kosong', terisi: 'Terisi', menunggak: 'Menunggak', rusak: 'Rusak' };
 const roomNames = (d: Door) => d.facilities.filter((f) => facilities[f].kind !== 'perabot').map((f) => facilities[f].name).join(', ') || 'Kamar standar';
 
 export interface Host {
   state(): GameState;
-  start(fresh: boolean): void;
+  /** `owner` diisi kalau pemain baru mengetik namanya. */
+  start(fresh: boolean, owner?: string): void;
   changed(): void;
   photo(a: Applicant): string;
   itemPhoto(id: FacilityId): string;
@@ -35,19 +47,33 @@ export interface Host {
   restoreSafe(): void;
   options(): Record<OptionKey, string>;
   setOption(key: OptionKey, value: string): void;
+  /** Tombol Goodhand hanya untuk tester. */
+  readonly tester: boolean;
 }
-export type OptionKey = 'jam' | 'grafis' | 'cuaca' | 'fps' | 'kamera' | 'suara' | 'karakter' | 'sorot';
+export type OptionKey = 'jam' | 'batas' | 'grafis' | 'cuaca' | 'kamera' | 'suara' | 'karakter' | 'sorot';
 type Panel =
-  | { kind: 'title'; hasSave: boolean }
-  | { kind: 'book' | 'pause' | 'home' | 'wait' | 'broke' }
+  | { kind: 'title'; hasSave: boolean; /** Sedang mengisi nama, untuk permainan baru atau simpanan lama. */ naming?: 'new' | 'continue'; wrong?: boolean }
+  | { kind: 'book' | 'settings' | 'home' | 'wait' | 'broke' }
+  | { kind: 'phone'; app: App; chat?: number; /** Jumlah pesan yang sudah terlihat di obrolan ini. */ shown?: number }
+  /** Permainan beku, hanya ada keterangan jeda. */
+  | { kind: 'pause' }
   | { kind: 'door'; id: number; at: boolean; note?: string }
   | { kind: 'interview'; id: number; doc?: DocId; log?: boolean }
   | { kind: 'map'; spot: Spot; way: PayWay }
   | { kind: 'place'; id: LocationId }
   | { kind: 'shop'; door: number; shelf: Kind; note?: string; back?: Panel }
   | { kind: 'plot'; plot: number; design: DesignId }
+  /** Alat tester. */
+  | { kind: 'goodhand'; note?: string }
   | { kind: 'visit'; visit: sim.Visit; result?: string }
   | { kind: 'report'; report: MonthReport };
+
+type Fps = { now: number; low: number; /** Angka yang dituju batas fps. */ goal: number; /** Sengaja digambar lebih jarang. */ rest: boolean; level: string };
+/** Satu baris: angka fps, penilaiannya terhadap batas yang dipilih, dan kualitas grafis yang sedang aktif. */
+function fpsText(f: Fps) {
+  const [tone, text] = f.rest ? ['rest', 'Hemat daya'] : f.now >= f.goal * 0.85 ? ['ok', 'Lancar'] : f.now >= f.goal * 0.6 ? ['mid', 'Cukup'] : ['low', 'Berat'];
+  return `<span>FPS : <b>${f.now || '-'}</b>${f.now ? ` <em class="${tone}">(${text})</em>` : ''},</span> <span>Grafis : <b>${f.level.charAt(0).toUpperCase()}${f.level.slice(1)}</b></span>`;
+}
 
 export class UI {
   panel: Panel | null = null;
@@ -58,6 +84,7 @@ export class UI {
   private hud: Record<string, HTMLElement> = {};
   private layer: HTMLElement;
   private last: Record<string, string> = {};
+  private speed: Fps = { now: 0, low: 0, goal: 30, rest: false, level: '' };
 
   constructor(root: HTMLElement, private host: Host) {
     root.innerHTML = `
@@ -68,27 +95,35 @@ export class UI {
           <div class="glass status">
             <div class="when"><span data-h="sky"></span><b data-h="clock"></b><span data-h="date"></span></div>
             <div class="kas"><b data-h="cash"></b><span class="rep" data-h="rep" title="Reputasi"></span></div>
+            <div class="stamina" data-h="stamina" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100">${ICONS.bolt}<span class="bar"><i></i></span><em></em></div>
           </div>
           <div class="glass todo" data-h="todo"></div>
+          <div class="glass todo leases" data-h="leases"></div>
         </div>
+        <div class="glass fps" data-h="fps" title="Gambar per detik"></div>
         <nav class="glass tools">
           <button data-do="book" title="Buku sewa (B)">${ICONS.book}Buku</button>
-          <button data-do="shop" title="Toko (T)">${ICONS.shop}Toko</button>
-          <button data-do="map" title="Peta Jakarta (M)">${ICONS.map}Peta</button>
           <button data-do="wait" title="Tunggu (N)">${ICONS.clock}Tunggu</button>
           <button data-do="travel" title="Tombol H"><span data-h="travel"></span></button>
+          <button data-do="settings" title="Settings">${ICONS.gear}Settings</button>
           <button data-do="pause" title="Jeda (Esc)">${ICONS.pause}Jeda</button>
+          ${host.tester ? `<button data-do="goodhand" title="Alat tester">${ICONS.hand}Goodhand</button>` : ''}
+        </nav>
+        <nav class="places">
+          <button class="glass" data-do="phone" title="Handphone (P)">${ART.phone}<span>HP</span><i class="badge" data-h="phone" hidden></i></button>
+          <button class="glass" data-do="map" title="Peta Jakarta (M)">${ART.map}Peta</button>
+          <button class="glass" data-do="shop" title="Toko (T)">${ART.shop}Toko</button>
         </nav>
         <div class="toasts" data-h="toasts" role="status"></div>
         <div class="glass prompt" data-h="prompt" hidden></div>
         <div class="glass fast" data-h="fast" hidden><div><b data-h="fastday"></b><span>Waktu dipercepat</span></div><button data-do="stopfast">Berhenti</button></div>
-        <div class="fps" data-h="fps"></div>
       </div>
       <div data-h="layer"></div>`;
     root.querySelectorAll<HTMLElement>('[data-h]').forEach((el) => { this.hud[el.dataset.h!] = el; });
     this.hud.hud = root.querySelector('.hud')!;
     this.hud.cine = root.querySelector('.cine')!;
     this.layer = this.hud.layer;
+    root.addEventListener('submit', (e) => { e.preventDefault(); this.named(); });
     root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do]');
       if (el && !(el as HTMLButtonElement).disabled) this.act(el.dataset.do!, el.dataset.v ?? '');
@@ -102,38 +137,59 @@ export class UI {
       } else if (el.dataset.stop) s.stopOn[el.dataset.stop as keyof GameState['stopOn']] = el.checked;
     });
     root.addEventListener('change', (e) => {
+      // Nama yang sedang diketik di layar judul belum boleh menulis simpanan.
+      if (this.panel?.kind === 'title') return;
       const pick = e.target as HTMLSelectElement;
       if (pick.dataset.door !== undefined && this.panel?.kind === 'shop') { this.panel.door = +pick.value; this.panel.note = ''; return this.render(); }
       host.changed(); if (this.panel?.kind === 'door') this.render(); });
   }
 
   // ---------- HUD ----------
-  private set(key: string, value: string) {
+  /** Ganti penanda {juragan} dengan nama pemain. */
+  private n(text: string) { return withName(text, this.host.state().owner); }
+  private set(key: string, raw: string) {
+    const value = this.n(raw);
     if (this.last[key] === value) return;
     this.last[key] = value;
     this.hud[key].innerHTML = value;
   }
-  update(info: { prompt: string; fps: string; fast: boolean; wait: number; nearHome: boolean }) {
+  update(info: { prompt: string; fps: Fps; stamina: { left: number; tired: boolean }; fast: boolean; wait: number; nearHome: boolean }) {
     const s = this.host.state();
     const cine = this.host.options().kamera === 'sinematik' && !this.panel && !info.fast;
     this.hud.cine.hidden = !cine;
-    this.hud.hud.hidden = cine || this.panel?.kind === 'title' || this.panel?.kind === 'interview';
+    this.hud.hud.hidden = cine || this.panel?.kind === 'title' || this.panel?.kind === 'interview' || this.panel?.kind === 'pause';
     this.set('cash', rupiah(s.cash));
     this.set('date', sim.dateText(s.day));
     this.set('clock', clockText(s.hour));
     this.set('rep', `${ICONS.star}${Math.round(s.reputation)}`);
     this.set('sky', s.hour >= 6 && s.hour < 18 ? ICONS.sun : ICONS.moon);
     this.set('travel', info.nearHome ? `${ICONS.door}Kontrakan` : `${ICONS.home}Pulang`);
-    this.set('fps', info.fps);
+    // Selama panel terbuka gambarnya sengaja lebih jarang, jadi yang dicatat angka saat bermain.
+    if (!this.panel) this.speed = info.fps;
+    this.set('fps', fpsText(this.panel ? this.speed : info.fps));
+    const left = Math.ceil(info.stamina.left * 100), state = `${left} ${info.stamina.tired}`;
+    if (this.last.stamina !== state) {
+      this.last.stamina = state;
+      const el = this.hud.stamina;
+      el.className = `stamina ${info.stamina.tired ? 'tired' : left < 35 ? 'weak' : ''}`; el.setAttribute('aria-valuenow', String(left));
+      el.querySelector<HTMLElement>('i')!.style.width = `${left}%`; el.querySelector('em')!.textContent = info.stamina.tired ? 'Capek' : `${left}%`;
+    }
     this.set('prompt', info.prompt ? `<kbd>E</kbd>${info.prompt}` : '');
     this.hud.prompt.hidden = !info.prompt || !!this.panel;
     this.hud.fast.hidden = !info.fast && !info.wait;
     this.set('fastday', info.wait ? `Menunggu sampai ${clockText((info.wait % 1) * 24)}` : sim.dateText(s.day));
     const todos = s.doors.map((d) => [d, todo(s, d)] as const).filter(([, t]) => t);
     const list = buildCard(s, this.host.now()) + todos.slice(0, 3).map(([d, t]) => `<button class="line alert" data-do="door" data-v="${d.id}"><b>${d.name}</b><small>${t}</small></button>`).join('')
-      + (todos.length > 3 ? `<button class="line more" data-do="book"><b>${todos.length - 3} pintu lain perlu dilihat</b></button>` : '') + guestCards(s, todos.length ? 3 : 5);
+      + (todos.length > 3 ? `<button class="line more" data-do="book"><b>${todos.length - 3} pintu lain perlu dilihat</b></button>` : '') + adHint(s) + guestCards(s, todos.length ? 3 : 5);
+    const news = kontrakin.unread(s);
+    this.set('phone', String(news)); this.hud.phone.hidden = !news;
     this.set('todo', list);
     this.hud.todo.hidden = !list;
+    // Penyewa yang tenang: sisa sewanya selalu terlihat, yang paling cepat habis di atas.
+    const calm = s.doors.filter((d) => d.lease && !todo(s, d)).map((d) => ({ d, i: sim.leaseInfo(s, d)! })).sort((a, b) => a.i.left - b.i.left);
+    this.set('leases', calm.slice(0, 3).map(({ d, i }) => `<button class="line lease" data-do="door" data-v="${d.id}"><b>${d.name} ${d.lease!.tenant.name}</b><small>Bayar lagi ${sim.dateText(i.next.day)}</small><em>${i.left} hari</em>${bar(i)}</button>`).join('')
+      + (calm.length > 3 ? `<button class="line more" data-do="book"><b>${calm.length - 3} penyewa lain di buku sewa</b></button>` : ''));
+    this.hud.leases.hidden = !calm.length;
   }
   /** Nama dan isi pikiran di atas kepala calon penyewa. */
   labels(list: { id: number; name: string; text: string; kind: string; left: number; top: number; far: number }[]) {
@@ -143,7 +199,7 @@ export class UI {
       seen.add(id);
       let el = box.querySelector<HTMLElement>(`[data-id="${id}"]`);
       if (!el) { el = document.createElement('div'); el.dataset.id = id; box.append(el); }
-      const html = l.kind === 'pikir' ? l.text : `<b>${l.name}</b>${l.text}`;
+      const html = l.kind === 'pikir' || l.kind === 'sapa' ? this.n(l.text) : `<b>${l.name}</b>${l.text}`;
       if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; el.className = `tag ${l.kind}`; }
       el.style.transform = `translate(-50%, -100%) translate(${l.left.toFixed(1)}px, ${l.top.toFixed(1)}px) scale(${Math.max(0.7, Math.min(1, 9 / l.far)).toFixed(3)})`;
       el.style.zIndex = String(100 - Math.round(l.far));
@@ -153,7 +209,7 @@ export class UI {
   toast(text: string, tone: '' | 'good' | 'bad' = '') {
     const el = document.createElement('div');
     el.className = `toast ${tone}`;
-    el.textContent = text;
+    el.textContent = this.n(text);
     this.hud.toasts.prepend(el);
     while (this.hud.toasts.children.length > 2) this.hud.toasts.lastChild!.remove();
     setTimeout(() => el.classList.add('bye'), 5200);
@@ -178,7 +234,7 @@ export class UI {
     this.open({ kind: 'plot', plot, design: advised(this.host.state(), plot) });
   }
   /** Tombol angka memilih kalimat. */
-  pick(n: number) { this.layer.querySelectorAll<HTMLButtonElement>('.choice')[n - 1]?.click(); }
+  pick(n: number) { this.layer.querySelectorAll<HTMLButtonElement>('.choice, .reply')[n - 1]?.click(); }
   open(p: Panel) { this.panel = p; this.render(true); }
   enqueue(p: Panel) { if (this.panel) this.queue.push(p); else this.open(p); }
   close() {
@@ -206,12 +262,30 @@ export class UI {
     const s = this.host.state();
     if (p.kind === 'title') {
       this.layer.innerHTML = `<div class="title"><h1>Juragan<span>Kontrakan</span></h1>
-        <p>Tiga pintu kosong di Kampung Melati. Pilih penyewanya, jaga kasnya, dan nikmati sorenya.</p>
-        <div class="row">${p.hasSave ? '<button class="main" data-do="continue">Lanjutkan</button><button data-do="new">Mulai baru</button>' : '<button class="main" data-do="new">Mulai main</button>'}</div></div>`;
+        <p>Dari tiga pintu, jadi juragan kontrakan di Jakarta. Pilih penyewa yang tepat, bangun kontrakan baru, dan kembangkan usahamu ke seluruh kota.</p>
+        ${p.naming ? `<form class="naming" novalidate><label for="owner">Siapa nama juragannya?</label>
+          <input id="owner" type="text" maxlength="${NAME_MAX + 4}" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Ketik nama kamu" aria-describedby="ownerhint" ${p.wrong ? 'aria-invalid="true"' : ''}>
+          <p id="ownerhint" class="${p.wrong ? 'wrong' : ''}">${p.wrong ? 'Nama wajib diisi, paling sedikit dua huruf.' : 'Penyewa dan warga akan memanggilmu dengan nama ini.'}</p>
+          <div class="row"><button class="main" type="submit">${p.naming === 'new' ? 'Mulai main' : 'Lanjutkan'}</button><button type="button" data-do="unname">Kembali</button></div></form></div>` : `<div class="row">${p.hasSave ? '<button class="main" data-do="continue">Lanjutkan</button><button data-do="new">Mulai baru</button>' : '<button class="main" data-do="new">Mulai main</button>'}</div></div>`}`;
+    } else if (p.kind === 'pause') {
+      // Seluruh layar adalah tombolnya, jadi klik di mana saja melanjutkan permainan.
+      this.layer.innerHTML = `<button class="frozen" data-do="close"><span class="halt"><span class="disc">${ICONS.pause}</span><b>Permainan dijeda</b>
+        <span>${sim.dateText(s.day)}, pukul ${clockText(s.hour)}</span><strong>${ICONS.play}Klik untuk kembali bermain</strong><small>atau tekan <kbd>Esc</kbd></small></span></button>`;
+      this.layer.querySelector<HTMLElement>('.frozen')!.focus();
+      return;
+    } else if (p.kind === 'phone') {
+      const c = s.chats.find((x) => x.id === p.chat), fresh = c && p.shown !== undefined ? c.lines.length - p.shown : 0, scroll = this.layer.querySelector('.ph-list')?.scrollTop ?? 0;
+      if (c) { c.unread = false; p.shown = c.lines.length; }
+      this.layer.innerHTML = this.n(phoneView(s, p.app, p.chat ?? 0, (d) => this.host.roomPhoto(d), fresh));
+      const log = this.layer.querySelector('.ph-chat'), list = this.layer.querySelector('.ph-list');
+      if (log) log.scrollTop = log.scrollHeight;
+      if (list && !focus) list.scrollTop = scroll;
+      this.layer.querySelector<HTMLElement>('.phone')!.focus({ preventScroll: true });
+      return;
     } else if (p.kind === 'interview') {
       const a = s.applicants.find((x) => x.id === p.id);
       if (!a) return this.close();
-      this.layer.innerHTML = interviewView(s, a, this.host.photo(a), p.doc, p.log);
+      this.layer.innerHTML = this.n(interviewView(s, a, this.host.photo(a), p.doc, p.log));
       const log = this.layer.querySelector<HTMLElement>('.log');
       if (log) log.scrollTop = log.scrollHeight;
       if (a.lines.length !== this.spoken) {
@@ -223,14 +297,14 @@ export class UI {
     } else {
       const scroll = this.layer.querySelector('.panel')?.scrollTop ?? 0;
       const canClose = p.kind !== 'broke' && !(p.kind === 'visit' && !p.visit.done);
-      this.layer.innerHTML = `<div class="shade"><section class="panel ${p.kind === 'book' ? 'wide' : p.kind === 'map' ? 'wide atlas' : p.kind === 'shop' ? 'wide store' : p.kind === 'plot' ? 'site' : ''}" role="dialog" aria-modal="true" tabindex="-1">
-        ${canClose ? '<button class="close" data-do="close">Tutup</button>' : ''}${this.body(s, p)}</section></div>`;
+      this.layer.innerHTML = this.n(`<div class="shade"><section class="panel ${p.kind === 'book' || p.kind === 'settings' ? 'wide' : p.kind === 'map' ? 'wide atlas' : p.kind === 'shop' ? 'wide store' : p.kind === 'plot' ? 'site' : ''}" role="dialog" aria-modal="true" tabindex="-1">
+        ${canClose ? '<button class="close" data-do="close">Tutup</button>' : ''}${this.body(s, p)}</section></div>`);
       if (!focus) this.layer.querySelector('.panel')!.scrollTop = scroll;
     }
-    if (focus) (this.layer.querySelector<HTMLElement>('.title .main, .panel'))?.focus();
+    if (focus) (this.layer.querySelector<HTMLElement>('.title input') ?? this.layer.querySelector<HTMLElement>('.title .main, .panel'))?.focus();
   }
 
-  private body(s: GameState, p: Exclude<Panel, { kind: 'title' | 'interview' }>): string {
+  private body(s: GameState, p: Exclude<Panel, { kind: 'title' | 'interview' | 'pause' | 'phone' }>): string {
     switch (p.kind) {
       case 'book': return bookView(s);
       case 'door': return doorView(s, sim.getDoor(s, p.id), p.at, p.note);
@@ -238,17 +312,26 @@ export class UI {
       case 'place': return placeView(s, p.id, (d) => { const st = sim.doorStatus(d); return `<span class="st ${st}">${STATUS[st]}</span> <span class="soft">${todo(s, d)}</span>`; });
       case 'shop': { const d = sim.getDoor(s, p.door); return shopView(s, d, p.shelf, this.host.roomPhoto(d), (f) => this.host.itemPhoto(f), p.note); }
       case 'plot': return plotView(s, p.plot, p.design, this.host.now(), (id, n) => this.host.designPhoto(id, n));
+      case 'goodhand': return handView(s, p.note);
       case 'visit': return visitView(s, p.visit, p.result);
       case 'report': return reportView(s, p.report);
-      case 'home': return `<h2>Rumah Pak Juned</h2><p>Dari sini satu hari berlalu dalam ${economy.secondsPerDayFast} detik. Pilih kejadian yang menghentikan percepatan.</p>
+      case 'home': return `<h2>Rumah {juragan}</h2><p>Dari sini satu hari berlalu dalam ${economy.secondsPerDayFast} detik. Pilih kejadian yang menghentikan percepatan.</p>
         ${stops(s)}<div class="row"><button class="main" data-do="fast">Percepat waktu</button></div>`;
       case 'wait': return waitView(s);
-      case 'pause': return `<h2>Jeda</h2><p>Permainan tersimpan otomatis di browser ini.</p>
-        <h3>Kontrol</h3><table><tbody>
-        ${[['Berjalan', 'W A S D atau panah'], ['Berlari', 'Shift'], ['Memutar kamera', 'Tahan klik lalu geser mouse'], ['Zoom', 'Roda mouse'], ['Ganti kamera: biasa, isometrik, sinematik', 'C'], ['Mengetuk pintu, bicara, memeriksa', 'E'], ['Memilih kalimat saat ngobrol', '1 sampai 9'], ['Buku sewa', 'B'], ['Menunggu', 'N'], ['Toko perabot', 'T'], ['Membangun', 'Klik lahan kosong'], ['Peta Jakarta', 'M'], ['Pulang atau ke kontrakan', 'H'], ['Jeda', 'Esc']].map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
-        </tbody></table>${choices('Kecepatan jam', 'jam', ['normal', 'sedang', 'cepat'], this.host.options().jam)}<p class="soft">Normal sama dengan jam sungguhan. Sedang: satu hari 48 menit. Cepat: satu hari 4 menit.</p>${choices('Grafis', 'grafis', ['otomatis', 'ultra', 'tinggi', 'sedang', 'rendah'], this.host.options().grafis)}${choices('Cuaca', 'cuaca', ['otomatis', 'cerah', 'berawan', 'gerimis', 'hujan'], this.host.options().cuaca)}${choices('Kamera', 'kamera', ['biasa', 'isometrik', 'sinematik'], this.host.options().kamera)}${this.host.options().karakter ? choices('Tampilan karakter (debug)', 'karakter', VIEWS, this.host.options().karakter) + choices('Karakter yang disorot', 'sorot', ['semua', 'Pak Juned', 'penyewa', 'tukang', 'warga'], this.host.options().sorot) : ''}${choices('Suara lingkungan', 'suara', ['nyala', 'mati'], this.host.options().suara)}${choices('Angka fps', 'fps', ['sembunyi', 'tampil'], this.host.options().fps)}
+      case 'settings': { const o = this.host.options(); return `<h2>Settings</h2><p>Permainan tersimpan otomatis di browser ini.</p>
+        <div class="duo"><div>
+          ${choices('Grafis', 'grafis', QUALITY, o.grafis)}
+          ${choices('Batas fps', 'batas', LIMIT, o.batas)}<p class="soft">${this.speed.now ? `Tadi ${this.speed.now} fps, terendah ${this.speed.low}, grafis ${this.speed.level}. ` : ''}Hemat: 30 sampai 40 fps, perangkat lebih dingin. Maks mengikuti layar dan paling cepat panas.</p>
+          ${choices('Kecepatan waktu', 'jam', PACES, o.jam)}<p class="soft">Satu hari lewat dalam ${Object.entries(economy.clockSpeed).map(([k, v]) => `${1440 / v} menit di ${k}`).join(', ')}.</p>
+          ${choices('Kamera', 'kamera', CAMERAS, o.kamera)}${choices('Cuaca', 'cuaca', ['otomatis', 'cerah', 'berawan', 'gerimis', 'hujan'], o.cuaca)}${choices('Suara lingkungan', 'suara', SOUND, o.suara)}
+          ${o.karakter ? choices('Tampilan karakter (debug)', 'karakter', VIEWS, o.karakter) + choices('Karakter yang disorot', 'sorot', ['semua', 'juragan', 'penyewa', 'tukang', 'warga'], o.sorot) : ''}
+        </div><div>
+          <h3>Kontrol</h3><table class="tight"><tbody>
+          ${[...KEYS.map(([k, t]) => [t, k]), ['Memilih kalimat saat ngobrol', '1 sampai 9'], ['Membangun', 'Klik lahan kosong']].map(([t, k]) => `<tr><td>${t}</td><td><b>${k}</b></td></tr>`).join('')}
+          </tbody></table>
+        </div></div>
         <h3>Yang menghentikan percepatan</h3>${stops(s)}
-        <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>`;
+        <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>`; }
       case 'broke': return `<h2>Kas masih minus</h2><p>Sudah dua bulan sejak pinjaman koperasi dan kas masih ${rupiah(s.cash)}. Jual fasilitas untuk menutupnya, atau ulangi dari akhir bulan terakhir yang aman.</p>
         <table><tbody>${s.doors.flatMap((d) => d.facilities.map((f) => `<tr><td>${d.name}</td><td>${facilities[f].name}</td><td class="num"><button data-do="sell" data-v="${d.id}:${f}">Jual ${rupiah(facilities[f].cost * economy.resaleFactor)}</button></td></tr>`)).join('')}</tbody></table>
         <div class="row"><button class="main" data-do="restore">Ulang dari bulan aman</button></div>`;
@@ -264,6 +347,15 @@ export class UI {
     if (pct) pct.textContent = `${Math.round(d.priceFactor * 100)}% dari harga wajar`;
   }
 
+  private begin(fresh: boolean, owner?: string) { this.panel = null; this.layer.innerHTML = ''; this.host.start(fresh, owner); }
+  /** Nama dari layar judul. Tanpa nama yang layak, permainan tidak dimulai. */
+  private named() {
+    const p = this.panel, owner = cleanName(this.layer.querySelector<HTMLInputElement>('#owner')?.value ?? '');
+    if (p?.kind !== 'title' || !p.naming) return;
+    if (!owner) { p.wrong = true; return this.render(true); }
+    this.begin(p.naming === 'new', owner);
+  }
+
   act(name: string, v = '') {
     const s = this.host.state();
     const p = this.panel;
@@ -274,10 +366,20 @@ export class UI {
     switch (name) {
       case 'close': return this.close();
       case 'continue': case 'new':
-        if (name === 'new' && ((p?.kind === 'title' && p.hasSave) || p?.kind === 'pause') && !confirm('Mulai dari awal? Simpanan yang sekarang akan hilang.')) return;
-        this.panel = null; this.queue = []; this.layer.innerHTML = '';
-        return this.host.start(name === 'new');
-      case 'book': case 'pause': this.host.fast(false); return this.open({ kind: name });
+        if (name === 'new' && ((p?.kind === 'title' && p.hasSave) || p?.kind === 'settings') && !confirm('Mulai dari awal? Simpanan yang sekarang akan hilang.')) return;
+        this.queue = [];
+        // Permainan baru selalu menanyakan nama. Simpanan lama yang belum punya nama ditanya sekali.
+        if (name === 'new' || !s.owner) return this.open({ kind: 'title', hasSave: p?.kind === 'settings' || (p?.kind === 'title' && p.hasSave), naming: name });
+        return this.begin(false);
+      case 'unname': if (p?.kind === 'title') this.open({ kind: 'title', hasSave: p.hasSave }); return;
+      case 'book': case 'settings': case 'pause': this.host.fast(false); return this.open({ kind: name });
+      case 'phone': this.host.fast(false); return this.open({ kind: 'phone', app: v === 'iklan' ? 'iklan' : 'home' });
+      case 'app': return this.open({ kind: 'phone', app: v as App });
+      case 'chat': return this.open({ kind: 'phone', app: 'pesan', chat: +v });
+      case 'reply': if (p?.kind === 'phone' && p.chat) kontrakin.reply(s, p.chat, v); break;
+      case 'ad': kontrakin.postAd(s, +v); if (p?.kind !== 'phone') { this.host.changed(); return this.open({ kind: 'phone', app: 'iklan' }); } break;
+      case 'unad': kontrakin.removeAd(s, +v); break;
+      case 'adall': for (const d of s.doors) kontrakin.postAd(s, d.id); break;
       case 'map': this.host.fast(false); return this.open({ kind: 'map', spot: 'melati', way: 'lunas' });
       case 'shop': {
         this.host.fast(false);
@@ -294,6 +396,17 @@ export class UI {
         if (p?.kind !== 'plot') break;
         { const e = sim.startBuild(s, p.plot, p.design); if (e) { this.host.changed(); this.close(); return this.event(e); } }
         break;
+      case 'upgrade':
+        if (p?.kind !== 'plot') break;
+        { const e = sim.startUpgrade(s, p.plot, p.design); if (e) { this.host.changed(); this.close(); return this.event(e); } }
+        break;
+      case 'goodhand': this.host.fast(false); return this.open({ kind: 'goodhand' });
+      case 'hand': {
+        if (p?.kind !== 'goodhand' || !this.host.tester) break;
+        const e = v === 'kas' ? sim.giveCash(s, 1e9) : v === 'selesai' ? sim.finishBuild(s) : v === 'bangun' ? sim.buildAll(s) : v === 'naik' ? sim.upgradeAll(s) : sim.fillRooms(s);
+        if (e) p.note = e.text;
+        break;
+      }
       case 'offer': if (guest) sim.offerRoom(s, guest.id, v === 'isi'); break;
       case 'spot': if (p?.kind === 'map') p.spot = v as Spot; return this.render();
       case 'way': if (p?.kind === 'map') p.way = v as PayWay; return this.render();
@@ -327,7 +440,7 @@ export class UI {
       case 'reject':
         if (!guest) break;
         sim.rejectApplicant(s, guest.id); this.host.changed(); this.close();
-        return this.toast(`${guest.tenant.name}: “Baik, Pak. Terima kasih waktunya.”`);
+        return this.toast(`${guest.tenant.name}: “Baik, {juragan}. Terima kasih waktunya.”`);
       case 'renew': event(sim.acceptRenewal(s, id)); break;
       case 'norenew': event(sim.rejectRenewal(s, id)); break;
       case 'remind': note(sim.sendReminder(s, id)); break;
@@ -359,6 +472,11 @@ export class UI {
   }
 }
 
+/** Ajakan memasang iklan, hanya selama ada kamar kosong yang belum diiklankan. */
+function adHint(s: GameState) {
+  const idle = s.doors.filter((d) => kontrakin.canAdvertise(d) && !d.ad && !s.applicants.some((a) => a.doorId === d.id));
+  return idle.length ? `<button class="line" data-do="phone" data-v="iklan"><b>${idle.length > 2 ? `${idle.length} kamar kosong` : idle.map((d) => d.name).join(' dan ')}</b><small>Pasang iklan di Kontrak.in</small></button>` : '';
+}
 function todo(s: GameState, d: Door): string {
   if (d.damage) return `${d.damage.name}, belum diperbaiki`;
   if (d.dirty) return 'Perlu dibersihkan';
@@ -370,33 +488,47 @@ function todo(s: GameState, d: Door): string {
 }
 
 function choices(title: string, key: string, list: string[], now: string) {
-  return `<h3>${title}</h3><div class="seg">${list.map((o) => `<button data-do="option" data-v="${key}:${o}" aria-pressed="${o === now}">${o[0].toUpperCase()}${o.slice(1)}</button>`).join('')}</div>`;
+  return `<h3>${title}</h3><div class="seg">${list.map((o) => `<button data-do="option" data-v="${key}:${o}" aria-pressed="${o === now}">${key === 'jam' ? o : o[0].toUpperCase() + o.slice(1)}</button>`).join('')}</div>`;
 }
 
-/** Pilihan menunggu. Jam berjalan normal, jadi pemain melompati waktu kosong dari sini. */
+/** Pilihan menunggu. Pemain bisa melompati waktu kosong dari sini. */
 function waitView(s: GameState) {
   const now = s.day + s.hour / 24, at = (h: number) => (s.hour < h ? s.day : s.day + 1) + h / 24, guest = sim.nextArrival(s);
   const list: [string, number][] = [['Satu jam', now + 1 / 24], ['Sampai pagi', at(7)], ['Sampai sore', at(16)]];
   if (guest) list.unshift(['Sampai calon berikutnya datang', s.day + (guest + 0.01) / 24]);
   return `<h2>Tunggu</h2><p>Sekarang jam ${clockText(s.hour)}. Satu jam lewat dalam satu detik, dan kamu bisa berhenti kapan saja.</p>
     <div class="waits">${list.map(([t, to]) => `<button data-do="waitto" data-v="${to}"><b>${t}</b><span>${Math.floor(to) > s.day ? 'Besok jam' : 'Jam'} ${clockText((to % 1) * 24)}</span></button>`).join('')}</div>
-    <h3>Berhenti lebih awal kalau</h3>${stops(s)}<p class="soft">Mau melewati banyak hari sekaligus? Masuk ke rumah Pak Juned.</p>`;
+    <h3>Berhenti lebih awal kalau</h3>${stops(s)}<p class="soft">Mau melewati banyak hari sekaligus? Masuk ke rumah {juragan}.</p>`;
 }
 function stops(s: GameState) {
-  return ([['jatuh_tempo', 'Sewa jatuh tempo'], ['calon', 'Calon penyewa datang'], ['kerusakan', 'Ada kerusakan'], ['kabur', 'Penyewa kabur']] as const)
+  return ([['jatuh_tempo', 'Sewa jatuh tempo'], ['calon', 'Calon penyewa datang atau mengirim pesan'], ['kerusakan', 'Ada kerusakan'], ['kabur', 'Penyewa kabur']] as const)
     .map(([k, t]) => `<label class="check"><input type="checkbox" data-stop="${k}" ${s.stopOn[k] ? 'checked' : ''}>${t}</label>`).join('');
+}
+
+/** Alat tester dalam satu panel. Tombol yang tidak ada gunanya saat ini dimatikan. */
+function handView(s: GameState, note?: string) {
+  const b = activeBuild(s), empty = s.doors.filter((d) => !d.lease).length, lots = PLOT_INFO.length - s.builds.length + (b ? 1 : 0);
+  const low = s.builds.filter((x) => x.done && upgradesOf(x).length).length;
+  const row = (v: string, name: string, text: string, on: boolean) => `<li><div><b>${name}</b><span>${text}</span></div><button class="main" data-do="hand" data-v="${v}" aria-label="${name}" ${on ? '' : 'disabled'}>Jalankan</button></li>`;
+  return `<h2>Goodhand</h2><p class="soft">Alat tester untuk melompati waktu dan biaya. Perubahannya langsung tersimpan di permainan ini.</p>
+    ${note ? `<p class="handnote" role="status">${note}</p>` : ''}
+    <ul class="hands">${row('kas', 'Tambah kas Rp1 miliar', `Kas sekarang ${rupiah(s.cash)}`, true)}
+      ${row('selesai', 'Selesaikan bangunan', b ? `${DESIGNS[b.design].name} di ${PLOT_INFO[b.plot].name}` : 'Tidak ada yang sedang dibangun', !!b)}
+      ${row('bangun', 'Bangun semua lahan', lots ? `${lots} lahan belum jadi, dibangun gratis sebagai Petak Kampung` : 'Semua lahan sudah terbangun', lots > 0)}
+      ${row('naik', 'Naikkan semua ke tingkat teratas', low ? `${low} bangunan belum ${Object.values(DESIGNS).find((d) => d.tier === TOP_TIER)!.name}` : 'Semua bangunan sudah di tingkat teratas', low > 0)}
+      ${row('isi', 'Isi semua kamar', empty ? `${empty} dari ${s.doors.length} kamar masih kosong` : 'Semua kamar sudah terisi', empty > 0)}</ul>`;
 }
 
 function bookView(s: GameState) {
   const spend = economy.upkeepPerDoor * s.doors.length + economy.sharedBills + economy.livingCost + (s.mortgage?.monthly ?? 0);
   return `<h2>Buku sewa</h2><p class="soft">${sim.dateText(s.day)}. Biaya rutin tiap akhir bulan ${rupiah(spend)}${s.mortgage ? ', termasuk cicilan lokasi' : ''}.</p>
-    <div class="scroll"><table><thead><tr><th>Pintu</th><th>Kondisi</th><th>Penyewa</th><th class="num">Harga per bulan</th><th>Habis</th><th class="num">Tunggakan</th><th></th></tr></thead><tbody>
+    <div class="scroll"><table><thead><tr><th>Pintu</th><th>Kondisi</th><th>Penyewa</th><th class="num">Harga per bulan</th><th>Sisa sewa</th><th>Harus bayar lagi</th><th></th></tr></thead><tbody>
     ${ownedIds(s).flatMap((loc) => s.doors.filter((d) => d.loc === loc)).map((d, i, all) => {
-      const st = sim.doorStatus(d), l = d.lease;
+      const st = sim.doorStatus(d), l = d.lease, info = sim.leaseInfo(s, d);
       const head = s.doors.length > 3 && all[i - 1]?.loc !== d.loc ? `<tr class="group"><td colspan="7">${LOCATIONS[d.loc].name}, ${kotaName(LOCATIONS[d.loc].kota)}</td></tr>` : '';
       return `${head}<tr><td><b>${d.name}</b></td><td><span class="st ${st}">${STATUS[st]}</span></td><td>${l?.tenant.name ?? '<span class="soft">Belum ada</span>'}</td>
-        <td class="num">${rupiah(l?.monthly ?? askingPrice(d))}</td><td>${l ? (l.arrears ? `Lewat ${sim.daysLate(s, l)} hari` : sim.dateText(l.endDay)) : ''}</td>
-        <td class="num">${l?.arrears ? rupiah(l.arrears.debt) : ''}</td><td class="num"><button data-do="door" data-v="${d.id}">Lihat</button></td></tr>`;
+        <td class="num">${rupiah(l?.monthly ?? askingPrice(d))}</td><td>${l && info ? (l.arrears ? `Lewat ${sim.daysLate(s, l)} hari` : `${info.left} hari${bar(info)}`) : ''}</td>
+        <td>${info ? `${info.next.kind === 'tunggakan' ? 'Sekarang' : sim.dateText(info.next.day)}<small>${DUE[info.next.kind]} ${rupiah(info.next.amount)}</small>` : ''}</td><td class="num"><button data-do="door" data-v="${d.id}">Lihat</button></td></tr>`;
     }).join('')}</tbody></table></div>
     ${s.cash < 0 && !s.loan.taken ? `<h3>Kas minus</h3><p>Koperasi warga bisa meminjamkan ${rupiah(economy.loanAmount)}, satu kali saja. Dicicil ${rupiah(economy.loanInstallment)} tiap akhir bulan.</p><button class="main" data-do="loan">Ambil pinjaman</button>` : ''}
     ${s.loan.left > 0 ? `<p>Sisa pinjaman koperasi ${rupiah(s.loan.left)}.</p>` : ''}
@@ -414,27 +546,48 @@ function doorView(s: GameState, d: Door, at: boolean, note = '') {
   if (l) html += leaseView(s, d, at);
   if (!l && !d.dirty) {
     html += `<h3>Calon penyewa</h3>`;
-    if (!guests.length) html += `<p class="soft">Belum ada yang datang.${d.lostToPrice ? ` ${d.lostToPrice} orang batal karena harganya terlalu tinggi.` : ' Akhir pekan biasanya lebih ramai.'}</p>`;
+    if (!guests.length) html += `<p class="soft">Belum ada yang datang.${d.lostToPrice ? ` ${d.lostToPrice} orang batal karena harganya terlalu tinggi.` : ''}${d.ad ? ' Iklannya sudah tayang di Kontrak.in.' : ' Pasang iklan supaya calon penyewa menghubungimu.'}</p>`;
     else html += guests.map((a) => applicantView(s, a)).join('');
+    html += d.ad ? '<div class="row"><button data-do="phone" data-v="iklan">Lihat iklan di Kontrak.in</button></div>' : `<div class="row"><button class="main" data-do="ad" data-v="${d.id}">Pasang iklan di Kontrak.in</button></div>`;
   }
   const fair = fairOf(d);
   html += `<h3>Harga pasang</h3><div class="price"><input type="range" aria-label="Harga pasang ${d.name}" data-price="${d.id}" min="${economy.priceMin * 100}" max="${economy.priceMax * 100}" step="5" value="${Math.round(d.priceFactor * 100)}"><span class="soft" id="pct">${Math.round(d.priceFactor * 100)}% dari harga wajar</span><span class="soft">Wajar kosongan ${rupiah(fair)}</span>${priceLines(d)}</div>
     ${l ? '<p class="soft">Harga penyewa sekarang terkunci. Harga baru berlaku saat perpanjangan.</p>' : ''}
     <div class="row"><button class="main" data-do="shop">Belanja isi untuk ${d.name}</button></div>`;
+  const b = s.builds.find((x) => x.doors.includes(d.id));
+  if (b) html += `<h3>Bangunan</h3><p>${PLOT_INFO[b.plot].name}, ${b.from ? `sedang dinaikkan jadi ${DESIGNS[b.design].name}` : `${DESIGNS[b.design].name}, tingkat ${DESIGNS[b.design].tier} dari ${TOP_TIER}`}.</p><div class="row"><button data-do="plot" data-v="${b.plot}">${b.from ? 'Lihat pekerjaannya' : upgradesOf(b).length ? 'Naikkan tingkat bangunan' : 'Lihat bangunan'}</button></div>`;
   return html;
 }
 
 function applicantView(s: GameState, a: Applicant) {
-  const where = !sim.isAround(s, a) ? 'Sedang tidak di sini, nanti datang lagi.' : { lihat: 'Sedang melihat-lihat kamar.', cari: 'Cocok dengan kamarnya dan sedang mencari Bapak. Dekati orangnya, lalu tekan E.', bicara: 'Menunggu jawaban Bapak. Dekati orangnya untuk lanjut bicara.' }[a.stage];
+  const where = !sim.isAround(s, a) ? 'Sedang tidak di sini, nanti datang lagi.' : { lihat: 'Sedang melihat-lihat kamar.', cari: `Cocok dengan kamarnya dan menunggu {juragan} sampai jam ${kontrakin.clock(a.waitUntil ?? 0)}. Dekati orangnya, lalu tekan E.`, bicara: 'Menunggu jawaban {juragan}. Dekati orangnya untuk lanjut bicara.' }[a.stage];
   return `<div class="person"><b>${a.tenant.name}</b>, mau sewa ${a.tenor} bulan. Menunggu paling lama ${a.leavesOn - s.day} hari.<p class="soft">${where}</p></div>`;
+}
+
+const inDays = (n: number) => (n > 0 ? `${n} hari lagi` : n === 0 ? 'hari ini' : `lewat ${-n} hari`);
+const DUE = { sewa: 'Perpanjangan', perpanjang: 'Siap dibayar', cicilan: 'Cicilan', tunggakan: 'Tunggakan' };
+const bar = (i: sim.LeaseInfo) => `<span class="bar ${i.next.kind === 'tunggakan' || i.next.kind === 'cicilan' ? 'late' : i.left <= 7 ? 'soon' : ''}"><i style="width:${Math.round((1 - i.passed) * 100)}%"></i></span>`;
+
+/** Ringkasan sewa: sisa waktu, kapan harus bayar lagi, dan berapa. */
+function leaseFacts(s: GameState, d: Door) {
+  const l = d.lease!, i = sim.leaseInfo(s, d)!, ar = l.arrears, home = sim.isHome(s, d);
+  const facts: [string, string, string][] = [
+    ['Sisa sewa', ar ? 'Habis' : `${i.left} hari`, ar ? `lewat ${sim.daysLate(s, l)} hari` : `sampai ${sim.dateText(l.endDay)}`],
+    l.renewal ? ['Tunggu jawaban', inDays(i.next.in), sim.dateText(i.next.day)] : ar && !ar.plan ? ['Harus bayar', 'Sekarang', `sejak ${sim.dateText(ar.startDay)}`] : [ar ? 'Cicilan berikutnya' : 'Bayar berikutnya', inDays(i.next.in), sim.dateText(i.next.day)],
+    [{ sewa: 'Perkiraan tagihan', perpanjang: 'Siap dibayar', cicilan: 'Besar cicilan', tunggakan: 'Utang' }[i.next.kind], rupiah(i.next.amount), i.next.kind === 'sewa' ? 'per bulan, ikut harga pasang' : i.next.kind === 'cicilan' ? `sisa utang ${rupiah(ar!.debt)}` : i.next.kind === 'perpanjang' ? `untuk ${l.renewal!.tenor} bulan` : `naik lagi ${sim.dateText(ar!.startDay + ar!.monthsBilled * economy.daysPerMonth)}`],
+    ['Sewa sekarang', `${rupiah(l.monthly)}`, 'per bulan'],
+    ['Sudah dibayar', rupiah(i.paid), `${l.tenor} bulan, mulai ${sim.dateText(l.startDay)}`],
+    ['Penyewa', home ? 'Ada di kamar' : 'Sedang keluar', l.furnished ? 'memakai perabot kontrakan' : 'membawa perabot sendiri'],
+  ];
+  return `${ar ? '' : bar(i)}<dl class="sewa-info">${facts.map(([k, v, t]) => `<div><dt>${k}</dt><dd>${v}<small>${t}</small></dd></div>`).join('')}</dl>`;
 }
 
 function leaseView(s: GameState, d: Door, at: boolean) {
   const l = d.lease!, ar = l.arrears, t = l.tenant;
-  let html = `<h3>${t.name}, ${tenantData.types[t.type].name.toLowerCase()}</h3>`;
+  let html = `<h3>${t.name}, ${tenantData.types[t.type].name.toLowerCase()}</h3>${leaseFacts(s, d)}`;
   if (l.renewal) return `${html}<p>Mau memperpanjang ${l.renewal.tenor} bulan dengan harga ${rupiah(l.renewal.monthly)} per bulan. Uangnya sudah siap.</p>
     <div class="row"><button class="main" data-do="renew">Perpanjang, terima ${rupiah(leaseTotal(l.renewal.monthly, l.renewal.tenor))}</button><button class="risky" data-do="norenew">Jangan diperpanjang</button></div>`;
-  if (!ar) return `${html}<p>Sewa ${l.tenor} bulan ${l.furnished ? 'lengkap dengan perabot' : 'kosongan'}, ${rupiah(l.monthly)} per bulan, lunas sampai ${sim.dateText(l.endDay)}.</p>`;
+  if (!ar) return html;
 
   const late = sim.daysLate(s, l), stage = sim.arrearsStage(late);
   const advice = {

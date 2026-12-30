@@ -1,5 +1,7 @@
 import doorData from './data/doors.json';
 import { locationIds, makeDoors } from './sim/expansion';
+import { OLD_ROW, doorName, oldRow } from './sim/build';
+import { cleanName, markName } from './sim/owner';
 import type { GameState } from './sim/types';
 
 // "utama" adalah simpanan berjalan, "aman" adalah akhir bulan terakhir dengan kas tidak negatif.
@@ -19,9 +21,15 @@ function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBReque
   });
 }
 export const save = (slot: Slot, s: GameState) => store('readwrite', (o) => o.put(JSON.parse(JSON.stringify(s)), slot));
+/** Simpanan lama memakai K-01 dan seterusnya. Sekarang nama pintu mengikuti bloknya, juga di catatan dan percakapan. */
+export function renamed(s: GameState): GameState {
+  const names = new Map(s.doors.filter((d) => /^K-\d+$/.test(d.name)).map((d) => [d.name, d.id < 11 ? `A-0${d.id}` : doorName(Math.floor((d.id - 11) / 10), (d.id - 11) % 10)]));
+  return names.size ? JSON.parse(JSON.stringify(s).replace(/\bK-\d+\b/g, (m) => names.get(m) ?? m)) : s;
+}
 export async function load(slot: Slot): Promise<GameState | null> {
-  const s = (await store('readonly', (o) => o.get(slot))) as GameState | undefined;
-  if (s?.version !== 1) return null;
+  const old = (await store('readonly', (o) => o.get(slot))) as GameState | undefined;
+  if (old?.version !== 1) return null;
+  const s = renamed(old);
   // Simpanan lama belum punya data diri calon penyewa. Calon baru akan datang lagi.
   s.applicants = s.applicants.filter((a) => a.tenant.profile && a.lines);
   // Simpanan sebelum ada peta: semua pintu di Kampung Melati.
@@ -39,6 +47,13 @@ export async function load(slot: Slot): Promise<GameState | null> {
     }
     for (const a of s.applicants) { a.tenant.own = a.id % 2 === 0; Object.assign(a, { tries: 0, deal: null, countered: false, refused: '' }); }
   }
+  // Simpanan sebelum ada naik tingkat: deret lama ikut dicatat sebagai bangunan.
+  if (!s.builds.some((b) => b.plot === OLD_ROW)) s.builds.unshift(oldRow());
+  // Simpanan sebelum pemain bisa memilih nama. Namanya ditanyakan saat dilanjutkan.
+  s.owner = cleanName(s.owner ?? '');
+  for (const l of [...s.applicants.flatMap((a) => a.lines), ...s.log]) l.text = markName(l.text);
+  // Simpanan sebelum ada Kontrak.in.
+  s.chats ??= [];
   s.mortgage ??= null;
   for (const l of [s.ledger, ...s.reports]) l.property ??= 0;
   return s;

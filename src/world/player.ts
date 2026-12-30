@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Collider } from './build';
-import { PAK_JUNED, makeCharacter, plantFeet, touch, type ClipName } from './character';
-import { lampLit } from './doors';
+import { plantFeet, touch, type Character, type ClipName } from './character';
 import { BOUNDS, START } from './layout';
+import { newStamina, tickStamina } from '../sim/stamina';
 
 const RADIUS = 0.35;
 export type Step = (x: number, y: number, z: number, dx: number, dz: number, power: number) => void;
@@ -13,7 +13,6 @@ const FOV: Record<View, number> = { biasa: 55, isometrik: 24, sinematik: 36 };
 
 /** Pak Juned dan kameranya. */
 export class Player {
-  readonly figure = makeCharacter(PAK_JUNED, true);
   readonly pos = new THREE.Vector3(START.x, 0, START.z);
   yaw = 0; pitch = 0.32; dist = 6.5;
   view: View = 'biasa';
@@ -22,19 +21,22 @@ export class Player {
   private idle = 0; private dragging = false;
   private facing = Math.PI;
   private speed = 0;
+  readonly stamina = newStamina();
   private look = new THREE.Vector3();
   private shadow: THREE.Mesh;
   /** Gerakan saat mengobrol, mengalahkan gerakan biasa. */
   acting: ClipName | null = null;
   /** Benda yang sedang disentuh tangan kanan, misalnya daun pintu. */
   reach: THREE.Vector3 | null = null;
+  /** Orang, kendaraan, dan hewan di sekitar pemain. Diperbarui tiap gambar. */
+  movers: Collider[] = [];
   private stage = 0;
   /** Dipanggil setiap telapak kaki menyentuh tanah. */
   onStep?: Step;
-  private feet = this.figure.skeleton.bones.filter((b) => b.name.startsWith('kaki_')).map((bone) => ({ bone, low: Infinity, up: false, y: 0 }));
+  private feet;
 
-  constructor(scene: THREE.Scene, canvas: HTMLElement, private colliders: Collider[], private height: (z: number, x?: number) => number) {
-    lampLit(this.figure, 0);
+  constructor(readonly figure: Character, scene: THREE.Scene, canvas: HTMLElement, private colliders: Collider[], private height: (z: number, x?: number) => number) {
+    this.feet = figure.skeleton.bones.filter((b) => b.name.startsWith('kaki_')).map((bone) => ({ bone, low: Infinity, up: false, y: 0 }));
     scene.add(this.figure.root);
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.16, depthWrite: false }));
     scene.add(this.shadow);
@@ -51,6 +53,8 @@ export class Player {
     canvas.addEventListener('wheel', (e) => { this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.7, 3, 14); }, { passive: true });
   }
 
+  get moving() { return this.speed > 0.05 || this.dragging; }
+
   setView(v: View) {
     this.view = v; this.far = this.lift = 0;
     if (v === 'sinematik') { this.dist = Math.min(this.dist, 5.5); this.pitch = Math.min(this.pitch, 0.16); } else this.pitch = Math.max(this.pitch, 0.2);
@@ -64,14 +68,14 @@ export class Player {
     const f = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
     const r = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
     const moving = f !== 0 || r !== 0;
-    const run = k('ShiftLeft', 'ShiftRight') === 1;
-    this.speed = THREE.MathUtils.damp(this.speed, moving ? (run ? 7.2 : 3.6) : 0, 12, dt);
+    const run = tickStamina(this.stamina, dt, moving, k('ShiftLeft', 'ShiftRight') === 1);
+    this.speed = THREE.MathUtils.damp(this.speed, moving ? (run ? 7.2 : this.stamina.tired ? 2.6 : 3.6) : 0, 12, dt);
     if (moving) {
       const target = this.yaw + Math.PI + Math.atan2(-r, f);
       this.facing += Math.atan2(Math.sin(target - this.facing), Math.cos(target - this.facing)) * Math.min(1, dt * 12);
-      this.pos.x += Math.sin(target) * this.speed * dt;
-      this.pos.z += Math.cos(target) * this.speed * dt;
-      this.collide();
+      // Dibagi langkah pendek supaya benda tipis pun tidak terlompati saat berlari.
+      const far = this.speed * dt, n = Math.max(1, Math.ceil(far / 0.1));
+      for (let i = 0; i < n; i++) this.move((Math.sin(target) * far) / n, (Math.cos(target) * far) / n);
     }
     this.pos.y = THREE.MathUtils.damp(this.pos.y, this.height(this.pos.z, this.pos.x), 15, dt);
     const a = this.figure;
@@ -104,11 +108,16 @@ export class Player {
     }
   }
 
-  private collide() {
-    const p = this.pos;
-    pushOut(p, this.colliders, RADIUS);
-    p.x = THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
-    p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+  /** Satu langkah pendek. Kalau celahnya terlalu sempit, langkahnya dibatalkan. */
+  private move(dx: number, dz: number) {
+    const p = this.pos, x = p.x, z = p.z, stuck = () => overlaps(p, this.colliders, RADIUS - 0.02) || overlaps(p, this.movers, RADIUS - 0.02), was = stuck();
+    p.x += dx; p.z += dz;
+    for (let i = 0; i < 3; i++) {
+      pushOut(p, this.movers, RADIUS); pushOut(p, this.colliders, RADIUS);
+      p.x = THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
+      p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+    }
+    if (!was && stuck()) { p.x = x; p.z = z; }
   }
 
   faceTo(x: number, z: number, dt: number) {
@@ -124,7 +133,7 @@ export class Player {
     const shot = (side: number) => {
       const a = along + side * (Math.PI / 2 + 0.42), dir = new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).normalize();
       let free = wide;
-      for (const c of this.colliders) { if (c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) continue; const hit = slab(mid, dir, c); if (hit > 0 && hit < free) free = Math.max(0.8, hit - 0.3); }
+      for (const c of this.colliders) { if (c.body || (c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5)) continue; const hit = slab(mid, dir, c); if (hit > 0 && hit < free) free = Math.max(0.8, hit - 0.3); }
       return { dir, free };
     };
     // Pilih sisi yang lebih lega sekali saja, supaya kamera tidak melompat.
@@ -149,7 +158,7 @@ export class Player {
     this.look.lerp(target, 1 - Math.exp(-8 * dt));
     const aim = (p: number) => dir.set(Math.sin(this.yaw) * Math.cos(p), Math.sin(p), Math.cos(this.yaw) * Math.cos(p));
     let p = Math.max(0.62, Math.min(1.15, this.pitch + 0.36));
-    for (; p < 1.4; p += 0.08) { aim(p); if (!this.colliders.some((c) => !(c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) && slab(this.look, dir, { ...c, h: c.h + 0.6 }) > 0)) break; }
+    for (; p < 1.4; p += 0.08) { aim(p); if (!this.colliders.some((c) => !c.body && !(c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) && slab(this.look, dir, { ...c, h: c.h + 0.6 }) > 0)) break; }
     this.lift = this.lift ? THREE.MathUtils.damp(this.lift, p, 5, dt) : p;
     cam.position.copy(this.look).addScaledVector(aim(this.lift), this.dist * 3.2);
     cam.lookAt(this.look);
@@ -167,7 +176,7 @@ export class Player {
     const dir = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     let t = this.dist;
     for (const c of this.colliders) {
-      if (c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) continue;
+      if (c.body || (c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5)) continue;
       // Puncak tembok diberi jarak supaya kamera tidak menempel di atasnya.
       const hit = slab(this.look, dir, c.h > 1.8 ? { ...c, h: c.h + 0.55 } : c);
       if (hit > 0 && hit < t) t = Math.max(1.2, hit - 0.25);
@@ -180,6 +189,9 @@ export class Player {
   }
 }
 
+export function overlaps(p: { x: number; z: number }, colliders: Collider[], radius: number) {
+  return colliders.some((c) => !c.y0 && Math.hypot(p.x - THREE.MathUtils.clamp(p.x, c.x0, c.x1), p.z - THREE.MathUtils.clamp(p.z, c.z0, c.z1)) < radius);
+}
 /** Dorong keluar dari tembok dan benda padat. */
 export function pushOut(p: { x: number; z: number }, colliders: Collider[], radius: number) {
   for (const c of colliders) {

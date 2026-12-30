@@ -25,7 +25,7 @@ export const upfront = (id: LocationId, way: PayWay) => (way === 'lunas' ? terms
 /** Alasan lokasi belum bisa dibeli, kosong kalau semua syarat terpenuhi. */
 export function buyBlocker(s: GameState, id: LocationId, way: PayWay): string {
   const l = LOCATIONS[id];
-  if (owns(s, id)) return 'Sudah milik Bapak.';
+  if (owns(s, id)) return 'Sudah milik {juragan}.';
   if (s.reputation < l.reputation) return `Reputasi masih ${Math.floor(s.reputation)}, perlu ${l.reputation}.`;
   if (way === 'cicil' && s.mortgage) return 'Selesaikan dulu cicilan yang berjalan.';
   if (s.cash < upfront(id, way)) return 'Kas belum cukup.';

@@ -13,8 +13,8 @@ const BODIES: Record<string, Look> = {
   mbak: { ...BASE, shoes: '#8a5b4a', long: true }, pengendara: { ...BASE, shoes: '#2a2624', helm: '#ffffff' },
 };
 export type Body = keyof typeof BODIES;
-export type Act = 'jalan' | 'lari' | 'dorong' | 'payung' | 'bawa' | 'diam' | 'bicara' | 'duduk' | 'sapu' | 'siram' | 'naik';
-export type Prop = 'payung' | 'sapu' | 'gembor' | 'belanja';
+export type Act = 'jalan' | 'lari' | 'dorong' | 'payung' | 'bawa' | 'diam' | 'bicara' | 'duduk' | 'sapu' | 'siram' | 'naik' | 'sapa' | 'sapaduduk';
+export type Prop = 'payung' | 'sapu' | 'gembor' | 'belanja' | 'kentongan' | 'senter';
 
 export interface Person {
   body: Body; act: Act; /** 0-1 dalam satu putaran animasi. */ phase: number; x: number; y: number; z: number; rot: number; scale: number;
@@ -73,7 +73,7 @@ export class People {
       const { start, frames } = this.clips.get(n)!, action = mixer.clipAction(clips[n]).reset().play();
       for (let f = 0; f < frames; f++) {
         ch.root.position.set(0, 0, 0); mixer.setTime(f / 24);
-        if (n === 'duduk' || n === 'naik') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
+        if (n === 'duduk' || n === 'naik' || n === 'sapaduduk') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
         this.hands(ch, n, f);
         ch.skeleton.bones.forEach((b, i) => {
           m.multiplyMatrices(b.matrixWorld, ch.skeleton.boneInverses[i]);
@@ -154,13 +154,16 @@ function propShapes(first: Map<string, THREE.Matrix4[]>): Record<Prop, THREE.Buf
     payung: held('payung', (p) => [...canopy(p), paint(cyl(0.009, 0.009, 1.15, 5).translate(p.x, p.y + 0.45, p.z), '#3c3d40')]),
     sapu: held('sapu', (p) => { const tip = broomTip(p), d = tip.clone().sub(p), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.clone().normalize()), len = d.length(); return [paint(cyl(0.012, 0.012, len + 0.55, 6).translate(0, -(len - 0.55) / 2, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#9a7245'), paint(cyl(0.035, 0.12, 0.42, 9).translate(0, -len + 0.1, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#8b7443')]; }),
     gembor: held('siram', (p) => [paint(cyl(0.095, 0.11, 0.2, 12).translate(p.x, p.y - 0.17, p.z), '#ffffff'), paint(cyl(0.014, 0.024, 0.32, 7).rotateX(1.05).translate(p.x, p.y - 0.13, p.z + 0.22), '#ffffff'), paint(cyl(0.05, 0.02, 0.05, 10).rotateX(1.05).translate(p.x, p.y - 0.05, p.z + 0.36), '#dadada'), paint(new THREE.TorusGeometry(0.08, 0.011, 5, 10, Math.PI).rotateY(Math.PI / 2).translate(p.x, p.y - 0.07, p.z), '#ffffff')]),
+    // Kentongan bambu dengan celah di tengahnya, dan senter yang menghadap ke depan.
+    kentongan: held('bawa', (p) => [paint(cyl(0.05, 0.05, 0.34, 10).translate(p.x, p.y - 0.12, p.z + 0.03), '#a67f42'), boxGeo(p.x, p.y - 0.12, p.z + 0.08, 0.018, 0.2, 0.01, '#2a1d10'), paint(cyl(0.053, 0.053, 0.02, 10).translate(p.x, p.y + 0.04, p.z + 0.03), '#6e5226')]),
+    senter: held('bawa', (p) => [paint(cyl(0.02, 0.02, 0.16, 8).rotateX(1.35).translate(p.x, p.y - 0.03, p.z + 0.06), '#2b2d30'), paint(cyl(0.036, 0.024, 0.05, 10).rotateX(1.35).translate(p.x, p.y - 0.05, p.z + 0.16), '#c9cdd0')]),
     belanja: held('bawa', (p) => [paint(new THREE.SphereGeometry(0.14, 9, 7).scale(0.75, 1.15, 1).translate(p.x, p.y - 0.27, p.z), '#ffffff'), boxGeo(p.x, p.y - 0.07, p.z, 0.02, 0.14, 0.1, '#ffffff')]),
   };
 }
 
 // ---------- Kucing kampung ----------
 interface Cat { x: number; z: number; rot: number; phase: number; to: [number, number]; rest: number; speed: number; coat: THREE.Color; size: number }
-const SPOTS: [number, number][] = [[-10.6, 9], [-9.8, 3.4], [-4.6, -1], [-0.4, -3], [2.2, -9.6], [6.6, 4.2], [4.6, 6.2], [-5.4, 12], [-9, 17], [6.8, -10.4], [-10.2, 13], [0.4, 3.4]];
+const SPOTS: [number, number][] = [[-13.8, 9], [-13.7, 3], [-9, -5], [-3, -12], [5, -22.3], [6, 16.2], [-0.6, 3], [-14.9, 14.9], [-12.4, 16.6], [12.8, -14], [-3.4, 13.4], [-0.6, -9]];
 /** Kucing berjalan dari tempat ke tempat, duduk sebentar, dan menyingkir kalau didekati. */
 export class Cats {
   private mesh; private gait; private cats: Cat[] = []; private o = new THREE.Object3D();
@@ -183,6 +186,7 @@ export class Cats {
     ['#b8743a', '#4a4540', '#cfc7b8', '#8a7d6c', '#a5622f'].forEach((c, i) => { const coat = new THREE.Color(c); this.mesh.setColorAt(i, coat); const [x, z] = SPOTS[i * 2]; this.cats.push({ x, z, rot: i, phase: 0, to: SPOTS[i * 2 + 1], rest: 2 + i * 3, speed: 0, coat, size: 1 + (i % 3) * 0.12 }); });
     scene.add(this.mesh);
   }
+  get spots(): [number, number][] { return this.cats.map((c) => [c.x, c.z]); }
   update(dt: number, player: { x: number; z: number }, height: (z: number, x?: number) => number, rain: number) {
     const { o } = this;
     this.cats.forEach((c, i) => {

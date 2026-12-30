@@ -2,7 +2,7 @@
 
 # Juragan Kontrakan
 
-**Game simulasi 3D di browser. Jadi Pak Juned, isi tiga pintu warisan, lalu besarkan jadi juragan kontrakan se-Jakarta.**
+**Game simulasi 3D di browser. Ketik namamu, isi tiga pintu warisan, lalu besarkan jadi juragan kontrakan se-Jakarta.**
 
 [Fitur](#fitur) · [Mulai main](#mulai-main) · [Kontrol](#kontrol) · [Untuk pengembang](#untuk-pengembang) · [Status](#status)
 
@@ -26,7 +26,9 @@ flowchart LR
 
 ### Pilih penyewa dengan teliti
 
-Calon datang dari gerbang, melihat kamar, lalu mencari Pak Juned kalau cocok. Pertanyaannya dipilih pemain. KTP, kartu keluarga (kalau sudah menikah), dan penilaian pemilik lama harus diperiksa dulu, karena ada calon yang berbohong.
+Buka handphone dengan tombol `P` atau tombol HP di kanan bawah, lalu masuk ke aplikasi **Kontrak.in**. Pasang iklan untuk kamar kosong, dan calon penyewa akan mengirim pesan: menanyakan harga, menanyakan isi kamar, atau langsung minta survei. Balas, sepakati waktunya, dan dia datang sesuai janji. Pesan yang tidak dibalas selama sehari membuat dia mencari tempat lain. Tanpa iklan, hanya sedikit orang yang kebetulan lewat. Aturannya ada di `src/sim/kontrakin.ts`.
+
+Calon datang dari gerbang, melihat kamar, lalu menunggu kamu di depan kamar kalau cocok. Dia tidak membuntuti: kalau kamu tidak datang dalam empat jam permainan, dia pamit dan pulang. Pertanyaannya dipilih pemain. KTP, kartu keluarga (kalau sudah menikah), dan penilaian pemilik lama harus diperiksa dulu, karena ada calon yang berbohong.
 
 ![KTP calon penyewa diperiksa saat ngobrol](docs/gambar/periksa-ktp.jpg)
 
@@ -40,9 +42,11 @@ Tanyakan apakah calon sudah punya perabot, lalu tawarkan kamar kosongan atau len
 
 Ada 13 barang: perabot, dinding dan ruangan, serta fasilitas. Gambar kamarnya ikut berubah setiap ada barang yang dibeli.
 
-![Toko dengan gambar isi kamar K-01](docs/gambar/toko.jpg)
+![Toko dengan gambar isi kamar](docs/gambar/toko.jpg)
 
 ### Bangun kontrakan baru
+
+Kompleksnya punya dua deret. Blok A di kiri (A-01 sampai A-08) sudah berisi tiga pintu, dan Blok B di kanan (B-01 sampai B-08) masih kosong semua. Lantai atas memakai nomor yang ditambah 10, misalnya B-17 di atas B-07.
 
 Klik lahan bertanda "Area Ekspansi" dan pilih desainnya.
 
@@ -51,12 +55,26 @@ Klik lahan bertanda "Area Ekspansi" dan pilih desainnya.
 | Petak Kampung | Rp5.000.000 | 6 hari | Kosongan |
 | Petak Modern | Rp8.000.000 | 9 hari | Kamar mandi, dapur, keramik |
 | Kontrakan Dua Lantai | Rp5.500.000 | 14 hari | Kamar mandi, pintu dua kali lipat |
+| Griya Premium | Rp10.500.000 | 18 hari | Tingkat teratas: dua lantai, kamar mandi, dapur, keramik, AC, meteran token |
 
-![Tiga pilihan desain bangunan](docs/gambar/pilih-desain.jpg)
+![Empat pilihan desain bangunan](docs/gambar/pilih-desain.jpg)
 
 Tukang mengerjakannya dari pondasi, dinding, atap, sampai finishing. Truk mengantar material di setiap tahap.
 
 ![Tukang memasang dinding di belakang papan proyek](docs/gambar/proses-bangun.jpg)
+
+### Naikkan tingkat bangunan
+
+Bangunan yang belum di tingkat teratas bisa direnovasi, termasuk deret lama yang jadi modal awal. Klik salah satu pintunya, lalu buka bagian Bangunan.
+
+| Tingkat | Bangunan |
+|---:|---|
+| 1 | Deret Lama, Petak Kampung |
+| 2 | Petak Modern |
+| 3 | Kontrakan Dua Lantai |
+| 4 | Griya Premium |
+
+Tingkatnya boleh dilompati. Biayanya harga bangunan baru dikurangi setengah nilai bangunan lama, dan lamanya 70% dari membangun baru. Penyewa tetap tinggal selama renovasi dengan harga sewa yang sama sampai kontraknya habis. Aturannya di `src/sim/build.ts`, angkanya di `src/data/designs.json`.
 
 ### Ekspansi ke seluruh Jakarta
 
@@ -74,9 +92,13 @@ Lokasi baru dibayar lunas, atau dicicil dengan uang muka 40% dan sisanya 12 bula
 
 Langit berganti selama 24 jam, dari kabut pagi sampai malam dengan lampu 2700K. Cuacanya cerah, berawan, gerimis, atau hujan deras. Jalan menggelap dan tergenang sedikit demi sedikit, lalu mengering lagi setelah reda.
 
-Warga menyapu, menyiram tanaman, belanja di warung, mendorong gerobak, dan mengobrol di saung. Anak-anak main bola, penyewa berangkat pagi lalu pulang sore, dan kucing berkeliaran.
+Warga menyapu, menyiram tanaman, belanja di warung, mendorong gerobak, dan mengobrol di pos ronda. Anak-anak main bola, penyewa berangkat pagi lalu pulang sore, dan kucing berkeliaran.
 
-![Kampung Melati saat sore dari dekat](docs/gambar/kampung-sore.jpg)
+Penyewa keluar masuk dengan jalan kaki, motor, atau mobil, dan saling menyapa saat berpapasan. Mulai jam 8 malam warga berjaga di pos ronda, dan dari jam 9 dua peronda berkeliling membawa senter dan kentongan. Obrolan dan kentongannya terdengar kalau pemain dekat.
+
+Kendaraan di dalam kompleks berjalan satu arah: masuk di kiri, memutar di belakang, lalu keluar di kanan. Palang gerbang terangkat sendiri saat ada orang atau truk yang mendekat.
+
+![Gerbang masuk Kampung Melati saat sore](docs/gambar/kampung-sore.jpg)
 
 ![Hujan saat senja dengan pantulan di jalan](docs/gambar/hujan-senja.jpg)
 
@@ -91,7 +113,7 @@ npm run dev
 
 Buka http://localhost:5173. Permainan tersimpan otomatis di browser.
 
-Jam berjalan seperti jam sungguhan. Tombol Tunggu melompat ke calon berikutnya, sore, atau pagi, dan dari rumah Pak Juned hari bisa dipercepat. Kecepatan jam, grafis, cuaca, kamera, dan suara lingkungan diatur di menu Jeda.
+Kecepatan waktu dipilih di Settings atau dengan tombol `X`: x1 (satu hari 10 menit), x2 (5 menit), atau x4 (2,5 menit). Angkanya di `clockSpeed` pada `src/data/economy.json`. Jam berhenti selama ada panel yang terbuka. Tombol Tunggu melompat ke calon berikutnya, sore, atau pagi, dan dari rumah juragan hari bisa dipercepat. Kecepatan waktu, grafis, cuaca, kamera, dan suara lingkungan diatur di Settings.
 
 | Grafis | Yang aktif |
 |---|---|
@@ -100,7 +122,16 @@ Jam berjalan seperti jam sungguhan. Tombol Tunggu melompat ke calon berikutnya, 
 | Sedang | Tanpa ambient occlusion, pantulan lebih ringan |
 | Rendah | Tanpa pantulan, kabut volumetrik, dan efek akhir |
 
-Pilihan "otomatis" menurunkan resolusi dulu, lalu kualitas, kalau komputer tidak sanggup menjaga sekitar 45 fps.
+Pilihan "otomatis" menurunkan resolusi dulu, lalu kualitas, kalau komputer tidak sanggup menjaga batas fps.
+
+Kanan atas layar menampilkan fps, penilaiannya, dan kualitas grafis yang sedang aktif. Batasnya dipilih di Settings: 60 (bawaan), hemat (40 fps di layar 120 Hz dan 30 fps di 60 Hz, supaya perangkat lebih dingin), atau maks. Saat panel terbuka atau satu menit tanpa sentuhan, game menggambar 20 fps. Saat jendela lain dipakai lebih dari 3 detik, cukup satu gambar per detik dan jam permainan tetap jalan. Semua ini tidak mengubah kualitas gambar.
+
+## Nama, sewa, dan benda padat
+
+- Berlari memakai stamina: 14 detik dari penuh sampai habis. Kalau habis, juragan berjalan pelan dan baru bisa lari lagi di atas 30%. Diam memulihkan lebih cepat daripada berjalan. Aturannya di `src/sim/stamina.ts`.
+- Permainan baru wajib diawali dengan mengetik nama. Penyewa, warga, dan papan rumah memakainya. Di kode, teksnya memakai penanda `{juragan}` yang diganti di `src/sim/owner.ts`. Simpanan lama ditanya sekali saat dilanjutkan.
+- Sisa sewa dan tanggal bayar berikutnya tampil di kiri layar, di Buku sewa, dan di panel pintu.
+- Bangunan, perabot luar, tanaman, warga, hewan, dan kendaraan tidak bisa ditembus. Rumput, sandal, dan polisi tidur tetap bisa diinjak. Benda baru cukup ditandai dengan `guard()` di `src/world/build.ts`.
 
 ## Kontrol
 
@@ -117,9 +148,10 @@ Pilihan "otomatis" menurunkan resolusi dulu, lalu kualitas, kalau komputer tidak
 | Toko | `T` |
 | Buku sewa | `B` |
 | Menunggu | `N` |
+| Kecepatan waktu x1, x2, x4 | `X` |
 | Peta Jakarta | `M` |
 | Pulang atau ke kontrakan | `H` |
-| Jeda | `Esc` |
+| Jeda: permainan beku, klik di mana saja atau tekan lagi untuk lanjut | `Esc` |
 
 ## Untuk pengembang
 
@@ -169,12 +201,26 @@ Setiap karakter punya 35 tulang, mesh terpisah per bagian, dan animasi termasuk 
 
 Buka `/karakter.html` di server pengembangan untuk memeriksa karakter: wireframe, UV checker, statistik mesh, blendshape, IK, tiga lampu, dan depth of field. Di dalam game, tambahkan `?debug` pada alamat, lalu pilih tampilannya di menu Jeda.
 
+### Model Pak Juned
+
+Pak Juned di dalam game memakai `public/pak-juned.glb`: 56.000 segitiga, tekstur, dan rangka 35 tulang yang sama dengan karakter lain, jadi semua gerakan dan IK-nya sama. `src/world/juned.ts` memuatnya dan memasang ekspresi wajah serta kelopak mata. Kalau berkasnya gagal dimuat, game memakai Pak Juned bentuk lama. Berkas itu dibuat dari model patung tanpa tulang:
+
+```bash
+blender -b --factory-startup -P scripts/rig-juned.py -- patung.glb public/pak-juned.glb
+```
+
+Letak sendi, mata, dan mulut ditulis khusus untuk model ini, jadi perlu diukur ulang kalau patungnya diganti. Halaman `/karakter.html` dan `models/pak-juned.glb` masih memakai bentuk lama.
+
 ### Layar pembuka
 
-Selama dunia 3D disiapkan, `index.html` memutar video kampung 10 detik dari `public/` (`loading.webm`, cadangan `loading.mp4`, dan gambar diam `loading.jpg`). `src/boot.ts` memulai videonya, lalu memuat permainan, dan `src/loading.ts` mengatur garis kemajuan serta peralihan ke menu. Video ini rekaman, jadi perlu direkam ulang kalau tampilan kampung berubah banyak.
+Selama dunia 3D disiapkan, `index.html` menampilkan gambar sampul `public/loading.jpg` dengan garis kemajuan di bawahnya. `src/boot.ts` menunggu gambarnya siap, lalu memuat permainan, dan `src/loading.ts` mengatur garis kemajuan serta peralihan ke menu. Judul permainan sudah menyatu di gambar.
 
 ### Catatan
 
+- Buka `http://localhost:5173/?uang` untuk mengisi kas jadi Rp1 miliar saat mencoba-coba, atau tulis jumlahnya, misalnya `?uang=5000000000`. Hanya jalan di mode pengembangan.
+- Tombol **Goodhand** berisi alat tester: tambah kas, selesaikan bangunan, bangun semua lahan, naikkan semua bangunan ke tingkat teratas, dan isi semua kamar. Tombolnya muncul di mode pengembangan, dan di versi rilis kalau alamatnya ditambah `?debug`.
+- Denah ada di `src/world/layout.ts`. Kalau ada bangunan besar yang dipindah, perbarui juga `BLOCKS` dan `NODES` di `src/world/nav.ts`, lalu jalankan `tests/denah.test.ts`.
+- Lintasan kendaraan penyewa ada di `legs()` pada `src/world/commute.ts`. `tests/warga.test.ts` memeriksa bahwa lintasannya searah panah dan tidak menyentuh bangunan.
 - Rumus genangan di `src/world/splash.ts` harus sama dengan yang di `src/world/materials.ts`.
 - Perabot hanya ditagih ke penyewa yang mengambil paket dengan perabot. Dinding, lantai, dan ruangan menaikkan harga dasar.
 

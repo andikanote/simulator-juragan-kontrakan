@@ -77,7 +77,8 @@ export class Post {
           vec3 q = at(vUv + vec2(cos(a), sin(a)) * scale * k) - p; float d2 = dot(q, q);
           sum += max(0.0, dot(q, n) - 0.012 * dist * 0.2 - 0.01) / (d2 + 0.02) * max(0.0, 1.0 - d2 / (R * R)) * 0.55;
         }
-        float ao = max(0.0, 1.0 - sum * 2.6 / float(AO)), sun = 1.0;
+        // Celah sempit tetap lebih gelap, tapi tidak pernah jadi noda hitam.
+        float ao = mix(0.45, 1.0, exp(-sum * 4.4 / float(AO))), sun = 1.0;
         if (dist < 32.0) {
           vec3 s = p + n * 0.012 * (1.0 + dist * 0.12);
           for (int i = 0; i < 9; i++) {

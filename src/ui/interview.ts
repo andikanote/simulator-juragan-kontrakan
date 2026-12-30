@@ -34,7 +34,7 @@ export function interviewView(s: GameState, a: Applicant, photo: string, doc?: D
         <span class="dots" role="img" aria-label="Sisa ${a.patience} pertanyaan" title="Sisa ${a.patience} pertanyaan">${Array.from({ length: a.patience + a.asked.filter((q) => q !== 'perabot').length }, (_, i) => `<i class="${i < a.patience ? 'on' : ''}"></i>`).join('')}</span>
         <ol class="steps">${['Ngobrol', 'Berkas', 'Tawaran'].map((t, i) => `<li ${i + 1 === step ? 'aria-current="step"' : ''} class="${i + 1 < step ? 'past' : ''}">${t}</li>`).join('')}</ol>
         <button class="quiet" data-do="log" aria-expanded="${log}">${log ? 'Tutup riwayat' : 'Riwayat'}</button></header>
-      ${log ? `<div class="log">${a.lines.map((l) => `<p class="${l.who}">${l.text}</p>`).join('')}</div>` : `<div class="now" aria-live="polite">${current(a).map((l) => `<p class="${l.who}">${l.text}</p>`).join('')}</div>`}
+      ${log ? `<div class="log">${a.lines.map((l) => `<p class="${l.who}">${l.who === 'juned' ? '<b>{juragan}:</b> ' : ''}${l.text}</p>`).join('')}</div>` : `<div class="now" aria-live="polite">${current(a).map((l) => `<p class="${l.who}">${l.text}</p>`).join('')}</div>`}
       ${offers}<div class="choices">${docs}${ask}</div>
       <div class="row decide">
         ${verdict}${a.refused ? '<button class="main" data-do="close">Baik, hati-hati di jalan</button>' : `${deal ? `<button class="main" data-do="accept">${deal}</button>` : a.papers ? '' : '<button class="main" data-do="papers">Oke, minta berkas</button>'}
@@ -105,12 +105,12 @@ function docView(a: Applicant, d: DocId, photo: string) {
 
 /** Jam 24 jam, 00:00 sampai 23:59. */
 export const clockText = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-const STAGE = { lihat: 'melihat kamar', cari: 'mencari Bapak', bicara: 'menunggu jawaban' };
+const STAGE = { lihat: 'melihat kamar', cari: 'menunggu {juragan}', bicara: 'menunggu jawaban' };
 /** Daftar calon di kiri layar. Yang sedang tidak di tempat diringkas jadi satu baris berisi jam datangnya. */
 export function guestCards(s: GameState, room: number): string {
   const here = s.applicants.filter((a) => sim.isAround(s, a)), rank = { cari: 0, bicara: 1, lihat: 2 };
   here.sort((a, b) => rank[a.stage] - rank[b.stage]);
-  const out = here.slice(0, room).map((a) => `<button data-do="door" data-v="${a.doorId}" class="line guest ${a.stage}"><i>${a.tenant.name[0]}</i><b>${a.tenant.name}</b><small>${STAGE[a.stage]}</small><em>${sim.getDoor(s, a.doorId).name}</em></button>`);
+  const out = here.slice(0, room).map((a) => `<button data-do="door" data-v="${a.doorId}" class="line guest ${a.stage}"><i>${a.tenant.name[0]}</i><b>${a.tenant.name}</b><small>${STAGE[a.stage]}${a.stage === 'cari' && a.waitUntil ? ` sampai ${clockText((a.waitUntil % 1) * 24)}` : ''}</small><em>${sim.getDoor(s, a.doorId).name}</em></button>`);
   if (here.length > room) out.push(`<button data-do="book" class="line more"><b>${here.length - room} calon lain sudah datang</b></button>`);
   const away = s.applicants.length - here.length, next = sim.nextArrival(s);
   if (away) out.push(`<button data-do="wait" class="line guest away"><i>${away}</i><b>Calon berikutnya</b><small>${next ? 'datang hari ini' : 'datang besok pagi'}</small><em>${clockText(next || 8)}</em></button>`);

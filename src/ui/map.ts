@@ -53,7 +53,7 @@ function detail(s: GameState, id: LocationId, way: PayWay): string {
     const income = doors.reduce((n, d) => n + (d.lease?.monthly ?? 0), 0);
     return `${head}<dl class="facts"><div><dt>Terisi</dt><dd>${full} dari ${doors.length} pintu</dd></div><div><dt>Sewa berjalan</dt><dd>${rupiah(income)} per bulan</dd></div>
       ${s.mortgage?.loc === id ? `<div><dt>Cicilan</dt><dd>${rupiah(s.mortgage.monthly)}, ${s.mortgage.left} bulan lagi</dd></div>` : ''}</dl>
-      ${id === 'melati' ? '<p class="soft">Bapak tinggal di seberang jalannya.</p>' : `<div class="row"><button class="main" data-do="goto" data-v="${id}" ${canTravel(s, id) ? '' : 'disabled'}>Kunjungi, ${String(l.travel).replace('.', ',')} jam di jalan</button></div>${canTravel(s, id) ? '' : '<p class="soft">Sudah terlalu malam. Berangkat besok mulai jam 06.00.</p>'}`}`;
+      ${id === 'melati' ? '<p class="soft">{juragan} tinggal di seberang jalannya.</p>' : `<div class="row"><button class="main" data-do="goto" data-v="${id}" ${canTravel(s, id) ? '' : 'disabled'}>Kunjungi, ${String(l.travel).replace('.', ',')} jam di jalan</button></div>${canTravel(s, id) ? '' : '<p class="soft">Sudah terlalu malam. Berangkat besok mulai jam 06.00.</p>'}`}`;
   }
   const t = terms(id), block = buyBlocker(s, id, way), rep = s.reputation >= l.reputation, cash = s.cash >= upfront(id, way);
   const potential = makeDoors(id).reduce((n, d) => n + fairOf(d), 0);
@@ -69,7 +69,7 @@ function detail(s: GameState, id: LocationId, way: PayWay): string {
 /** Daftar pintu di lokasi yang sedang dikunjungi. */
 export function placeView(s: GameState, id: LocationId, line: (d: GameState['doors'][number]) => string): string {
   const l = LOCATIONS[id];
-  return `<h2>${l.name}</h2><p class="soft">${l.area}, ${kotaName(l.kota)}. Bapak sedang di sini, jadi bisa membersihkan, menagih, dan mencari bukti.</p>
+  return `<h2>${l.name}</h2><p class="soft">${l.area}, ${kotaName(l.kota)}. {juragan} sedang di sini, jadi bisa membersihkan, menagih, dan mencari bukti.</p>
     <div class="scroll"><table><tbody>${pintu(s, id).map((d) => `<tr><td><b>${d.name}</b></td><td>${line(d)}</td><td>${d.lease?.tenant.name ?? '<span class="soft">Belum ada</span>'}</td><td class="num"><button data-do="doorat" data-v="${d.id}">Datangi</button></td></tr>`).join('')}</tbody></table></div>
     <div class="row"><button class="main" data-do="close">Kembali ke Kampung Melati</button></div>`;
 }

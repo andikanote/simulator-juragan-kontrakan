@@ -500,9 +500,13 @@ export function makeCharacter(look: Look, separate = false, exporting = false): 
   };
   for (const f of features(look)) feature(f.name, f.geo, f.x, f.y, f.z);
 
-  const s = look.scale ?? 1;
-  bones[0].scale.setScalar(s);
+  bones[0].scale.setScalar(look.scale ?? 1);
+  return animate(root, skeleton, face);
+}
 
+/** Pasang semua gerakan dan wajah pada rangka 35 tulang, dari mana pun bentuk badannya. */
+export function animate(root: THREE.Group, skeleton: THREE.Skeleton, face: Face): Character {
+  const { bones } = skeleton;
   const clips = makeClips(), held = new Map<THREE.Bone, THREE.Quaternion>();
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(Object.entries(clips).map(([k, v]) => [k, mixer.clipAction(v)])) as Record<ClipName, THREE.AnimationAction>;
@@ -613,10 +617,10 @@ function gait(frames: number, stride: number, armSwing: number, elbow: number, l
 /** 120 frame: sapa, sungkan sambil garuk kepala, menunjuk tegas, kaget, kembali diam. */
 const KEYS: { f: number; pose: Pose; mouth: 'senyum' | 'datar' | 'buka'; brow: number; angry: number }[] = [
   { f: 0, pose: REST, mouth: 'senyum', brow: 0, angry: 0 },
-  { f: 14, pose: { ...REST, bahu_R: [0, 0, -0.15], lengan_atas_R: [-0.2, 0, -1.15], lengan_bawah_R: [0, 0, -1.55], head: [0, 0, 0.1], ...curl('R', 0.05) }, mouth: 'buka', brow: 0.8, angry: 0 },
-  { f: 34, pose: { ...REST, bahu_R: [0, 0, -0.15], lengan_atas_R: [-0.2, 0, -1.15], lengan_bawah_R: [0, 0, -1.55], head: [0, 0, -0.06], ...curl('R', 0.05) }, mouth: 'senyum', brow: 0.5, angry: 0 },
-  { f: 46, pose: { ...REST, bahu_R: [0, 0, -0.25], lengan_atas_R: [0.1, 0, -1.95], lengan_bawah_R: [0, 0, -2.0], chest: [0.08, 0, 0.05], head: [0.14, -0.22, 0.12], ...curl('R', 0.7) }, mouth: 'datar', brow: 0.7, angry: -0.8 },
-  { f: 64, pose: { ...REST, bahu_R: [0, 0, -0.25], lengan_atas_R: [0.1, 0, -1.95], lengan_bawah_R: [0, 0, -2.0], chest: [0.08, 0, 0.05], head: [0.14, 0.1, 0.1], ...curl('R', 0.7) }, mouth: 'datar', brow: 0.6, angry: -0.8 },
+  { f: 14, pose: { ...REST, bahu_R: [0, 0, -0.15], lengan_atas_R: [-0.2, 0, -1.15], lengan_bawah_R: [0, -0.6, -1.55], tangan_R: [0, -0.9, 0], head: [0, 0, 0.1], ...curl('R', 0.05) }, mouth: 'buka', brow: 0.8, angry: 0 },
+  { f: 34, pose: { ...REST, bahu_R: [0, 0, -0.15], lengan_atas_R: [-0.2, 0, -1.15], lengan_bawah_R: [0, -0.6, -1.55], tangan_R: [0, -0.9, 0], head: [0, 0, -0.06], ...curl('R', 0.05) }, mouth: 'senyum', brow: 0.5, angry: 0 },
+  { f: 46, pose: { ...REST, bahu_R: [0, 0, -0.1], lengan_atas_R: [-2.1, 0, -0.35], lengan_bawah_R: [-1.95, 0, 0.25], chest: [0.08, 0, 0.05], head: [0.14, -0.22, 0.12], ...curl('R', 0.7) }, mouth: 'datar', brow: 0.7, angry: -0.8 },
+  { f: 64, pose: { ...REST, bahu_R: [0, 0, -0.1], lengan_atas_R: [-2.1, 0, -0.35], lengan_bawah_R: [-1.95, 0, 0.25], chest: [0.08, 0, 0.05], head: [0.14, 0.1, 0.1], ...curl('R', 0.7) }, mouth: 'datar', brow: 0.6, angry: -0.8 },
   { f: 76, pose: { ...REST, lengan_atas_L: [-1.4, 0, 0.06], lengan_bawah_L: [-0.12, 0, 0], chest: [0.05, -0.18, 0], head: [0.04, 0.16, 0], lengan_atas_R: [0.35, 0, -0.75], lengan_bawah_R: [0, 0, 1.45], ...curl('L', 1.35, 0.03) }, mouth: 'datar', brow: -0.6, angry: 1 },
   { f: 92, pose: { ...REST, lengan_atas_L: [-1.28, 0, 0.06], lengan_bawah_L: [-0.24, 0, 0], chest: [0.05, -0.18, 0], head: [0.1, 0.14, 0], lengan_atas_R: [0.35, 0, -0.75], lengan_bawah_R: [0, 0, 1.45], ...curl('L', 1.35, 0.03) }, mouth: 'buka', brow: -0.6, angry: 1 },
   { f: 102, pose: { ...REST, chest: [-0.1, 0, 0], head: [-0.1, 0, 0], lengan_atas_L: [-0.5, 0, 0.55], lengan_atas_R: [-0.5, 0, -0.55], lengan_bawah_L: [-1.5, 0, 0], lengan_bawah_R: [-1.5, 0, 0], ...curl('L', 0.05), ...curl('R', 0.05) }, mouth: 'buka', brow: 1.4, angry: -0.2 },
@@ -629,8 +633,8 @@ function expression(f: number): Frame {
   const a = KEYS[i], b = KEYS[i + 1];
   const t = ease((f - a.f) / (b.f - a.f), 0, 1);
   const pose = mix(a.pose, b.pose, t);
-  if (f > 14 && f < 34) pose.lengan_bawah_R = [0, 0, -1.55 + Math.sin(((f - 14) / 20) * Math.PI * 4) * 0.3];
-  if (f > 46 && f < 64) { const w = Math.sin(((f - 46) / 18) * Math.PI * 6) * 0.25; for (const n of FINGERS) pose[`${n}_1_R`] = [0, 0, 0.7 + w]; }
+  if (f > 14 && f < 34) pose.lengan_bawah_R = [0, -0.6, -1.55 + Math.sin(((f - 14) / 20) * Math.PI * 4) * 0.3];
+  if (f > 46 && f < 64) { const w = Math.sin(((f - 46) / 18) * Math.PI * 6) * 0.25; for (const n of FINGERS) pose[`${n}_1_R`] = [0, 0, 0.45 + w]; }
   return { pose, mouth: t < 0.5 ? a.mouth : b.mouth, brow: a.brow + (b.brow - a.brow) * t, angry: a.angry + (b.angry - a.angry) * t, blink: blinkAt(f, 6, 40, 69, 97, 114) };
 }
 
@@ -691,6 +695,9 @@ export function townClips(): Record<string, THREE.AnimationClip> {
     diam: only('diam', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: s * 0.003, pose: { ...REST, hip: [0, 0, 0.02 * s], chest: [s * 0.018, 0.03 * s, -0.02 * s], head: [-s * 0.02, s * 0.35, 0] } }; }),
     bicara: only('bicara', 96, (f) => { const a = (f / 96) * Math.PI * 2, s = Math.sin(a), n = Math.sin(a * 3), lift = 0.5 + 0.5 * Math.sin(a - 0.8); return { hipY: s * 0.003, pose: { ...REST, chest: [0.03, s * 0.08, 0], head: [n * 0.07, s * 0.12, s * 0.05], lengan_atas_R: [-0.3 - lift * 0.4, 0, -0.2], lengan_bawah_R: [-0.7 * lift - 0.4 - n * 0.22, 0, 0.1], lengan_atas_L: [0.02, 0, 0.14] } }; }),
     duduk: only('duduk', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: -0.4, pose: { ...REST, chest: [0.06 + s * 0.02, 0, 0], head: [0, s * 0.35, 0], paha_L: [-1.45, 0, 0.12], paha_R: [-1.45, 0, -0.12], betis_L: [1.35, 0, 0], betis_R: [1.35, 0, 0], lengan_atas_L: [-0.7, 0, 0.08], lengan_atas_R: [-0.7, 0, -0.08], lengan_bawah_L: [-0.6, 0, 0], lengan_bawah_R: [-0.6, 0, 0] } }; }),
+    // Menyapa tetangga: tangan kanan diangkat setinggi kepala lalu melambai.
+    sapa: only('sapa', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 4); return { hipY: 0, pose: { ...REST, chest: [-0.02, 0, 0.03], head: [0.04 + s * 0.02, 0, 0.06], lengan_atas_R: [-1.5, 0, -0.75], lengan_bawah_R: [-1.25, 0, 0.25 + s * 0.38], ...curl('R', 0.04) } }; }),
+    sapaduduk: only('sapaduduk', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 4); return { hipY: -0.4, pose: { ...REST, chest: [0.02, 0, 0.03], head: [0.03 + s * 0.02, 0, 0.06], paha_L: [-1.45, 0, 0.12], paha_R: [-1.45, 0, -0.12], betis_L: [1.35, 0, 0], betis_R: [1.35, 0, 0], lengan_atas_L: [-0.7, 0, 0.08], lengan_bawah_L: [-0.6, 0, 0], lengan_atas_R: [-1.5, 0, -0.75], lengan_bawah_R: [-1.25, 0, 0.25 + s * 0.38], ...curl('R', 0.04) } }; }),
     // Menyapu: badan condong, kedua tangan di gagang, berayun dari kanan ke kiri.
     sapu: only('sapu', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 2); return { hipY: -0.03, pose: { ...REST, hip: [0.2, s * 0.14, 0], chest: [0.24, s * 0.22, 0], head: [0.1, 0, 0], paha_L: [-0.42, 0, 0.08], paha_R: [-0.08, 0, -0.08], betis_L: [0.3, 0, 0], betis_R: [0.2, 0, 0], kaki_L: [-0.08, 0, 0], kaki_R: [-0.32, 0, 0], lengan_atas_R: [-0.62, 0, 0.12 + s * 0.1], lengan_bawah_R: [-0.75, 0, 0.25], lengan_atas_L: [-0.7, 0, -0.05 + s * 0.1], lengan_bawah_L: [-1.25, 0, -0.4] } }; }),
     siram: only('siram', 60, (f) => { const s = Math.sin((f / 60) * Math.PI * 2); return { hipY: 0, pose: { ...REST, chest: [0.12, s * 0.3, 0], head: [0.22, s * 0.1, 0], lengan_atas_R: [-0.75, 0, -0.05 + s * 0.12], lengan_bawah_R: [-0.55, 0, 0], lengan_atas_L: [0.1, 0, 0.2] } }; }),

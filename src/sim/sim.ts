@@ -5,7 +5,8 @@ import tenantData from '../data/tenants.json';
 import * as talkWith from './interview';
 import { between, clamp, pick, rand, rupiah } from './random';
 import { LOCATIONS, buyBlocker, canTravel, makeDoors, terms, upfront, type PayWay } from './expansion';
-import { DESIGNS, PHASES, PLOT_INFO, activeBuild, buildBlocker, buildCost, newDoors, phaseAt, progress } from './build';
+import { DESIGNS, PHASES, PLOT_INFO, TOP_TIER, activeBuild, buildBlocker, buildCost, buildDays, buildOn, designIds, newDoors, oldRow, phaseAt, progress, upgradeBlocker, upgradeCost } from './build';
+import { closeDoor, newChat, openChats, tick, waitFor } from './kontrakin';
 import { answerOffer, budgetOf } from './offer';
 import { FULL_SET, askingPrice, escapeChance, fairOf, isFurniture, leaseTotal, roundPrice } from './rent';
 import type {
@@ -18,12 +19,12 @@ const emptyLedger = (): Ledger => ({ rent: 0, upkeep: 0, repairs: 0, facilities:
 
 export function newGame(seed = Date.now() | 0): GameState {
   const s: GameState = {
-    version: 1, rng: seed, nextId: 1, day: 1, hour: 15.5,
+    version: 1, owner: '', rng: seed, nextId: 1, day: 1, hour: 15.5,
     cash: economy.startCash, reputation: economy.startReputation,
     doors: doorData.map((d) => ({
       ...d, loc: 'melati' as const, facilities: [...d.facilities] as FacilityId[], priceFactor: 1, lease: null, damage: null, dirty: false, lostToPrice: 0,
     })),
-    applicants: [], builds: [], ledger: emptyLedger(), reports: [], losses: [], log: [],
+    applicants: [], chats: [], builds: [oldRow()], ledger: emptyLedger(), reports: [], losses: [], log: [],
     mortgage: null, loan: { taken: false, left: 0 }, negativeMonths: 0,
     stopOn: { jatuh_tempo: true, calon: true, kerusakan: true, kabur: true }, testerAnswer: null,
   };
@@ -49,13 +50,36 @@ export const dateText = (day: number) => `Bulan ${monthOf(day)}, hari ${dayOfMon
 export const daysLate = (s: GameState, lease: Lease) => (lease.arrears ? s.day - lease.arrears.startDay + 1 : 0);
 export const excuseOf = (lease: Lease) => tenantData.excuses[lease.arrears?.excuse ?? 0];
 
+export interface LeaseInfo {
+  /** Hari yang tersisa sampai masa sewa habis, dan bagian yang sudah lewat 0-1. */
+  left: number; passed: number;
+  /** Yang sudah dibayar untuk masa sewa ini. */
+  paid: number;
+  /** Uang berikutnya yang ditunggu. `in` negatif berarti sudah lewat sekian hari. */
+  next: { kind: 'sewa' | 'perpanjang' | 'cicilan' | 'tunggakan'; day: number; in: number; amount: number };
+}
+/** Masa sewa dan pembayaran berikutnya di satu pintu, null kalau kosong. */
+export function leaseInfo(s: GameState, door: Door): LeaseInfo | null {
+  const l = door.lease;
+  if (!l) return null;
+  const ar = l.arrears, next = (kind: LeaseInfo['next']['kind'], day: number, amount: number) => ({ kind, day, in: day - s.day, amount });
+  return {
+    left: Math.max(0, l.endDay - s.day), passed: clamp((s.day + s.hour / 24 - l.startDay) / Math.max(1, l.endDay - l.startDay), 0, 1),
+    paid: l.monthly * l.tenor,
+    next: l.renewal ? next('perpanjang', l.renewal.expires, leaseTotal(l.renewal.monthly, l.renewal.tenor))
+      : ar?.plan ? next('cicilan', ar.plan.nextDay, Math.min(ar.plan.amount, ar.debt))
+        : ar ? next('tunggakan', ar.startDay, ar.debt)
+          : next('sewa', l.endDay, askingPrice(door, l.furnished)),
+  };
+}
+
 export function doorStatus(door: Door): DoorStatus {
   if (door.damage) return 'rusak';
   if (!door.lease) return 'kosong';
   return door.lease.arrears ? 'menunggak' : 'terisi';
 }
 
-function emit(s: GameState, kind: EventKind, text: string, doorId?: number): GameEvent {
+export function emit(s: GameState, kind: EventKind, text: string, doorId?: number): GameEvent {
   const e: GameEvent = { day: s.day, kind, text, doorId };
   s.log.unshift(e);
   s.log.length = Math.min(s.log.length, 80);
@@ -75,7 +99,7 @@ function makeTenant(s: GameState, door: Door): Tenant {
   const usual = types.filter((t) => LOCATIONS[door.loc].types.includes(t));
   const type = pick(s, usual.length && rand(s) < 0.65 ? usual : types);
   const info = tenantData.types[type];
-  const used = new Set([...s.applicants.map((a) => a.tenant.name), ...s.doors.map((d) => d.lease?.tenant.name)]);
+  const used = new Set([...s.applicants.map((a) => a.tenant.name), ...s.chats.map((c) => c.tenant.name), ...s.doors.map((d) => d.lease?.tenant.name)]);
   const unused = tenantData.names.filter((n) => !used.has(n));
   const matches = info.wants.filter((w) => !isFurniture(w as FacilityId) && door.facilities.includes(w as FacilityId)).length;
   const trait = () => Math.round((between(s, 5, 100) + between(s, 5, 100)) / 2);
@@ -91,10 +115,9 @@ function makeTenant(s: GameState, door: Door): Tenant {
 
 const fits = (a: Applicant, asking: number) => asking <= a.tenant.willingness * 1.12;
 
-function addApplicant(s: GameState, door: Door): Applicant {
-  const tenant = makeTenant(s, door);
+export function addApplicant(s: GameState, door: Door, tenant = makeTenant(s, door), tenor = pick(s, tenantData.types[tenant.type].tenors)): Applicant {
   const a: Applicant = {
-    id: s.nextId++, doorId: door.id, tenant, tenor: pick(s, tenantData.types[tenant.type].tenors),
+    id: s.nextId++, doorId: door.id, tenant, tenor,
     tries: 0, deal: null, countered: false, refused: '', leavesOn: s.day + 5,
     stage: 'lihat', arriveDay: s.day, arriveHour: between(s, 8, 15.5), patience: tenant.harmony < 35 ? 4 : tenant.harmony > 70 ? 6 : 5,
     asked: [], papers: false, docs: [], confronted: [], lines: [],
@@ -128,6 +151,7 @@ export function finishViewing(s: GameState, applicantId: number): { fits: boolea
   const door = getDoor(s, a.doorId);
   const r = talkWith.finishViewing(a, door, askingPrice(door));
   if (!r.fits) { door.lostToPrice++; rejectApplicant(s, a.id); }
+  else a.waitUntil = waitFor(s, a);
   return r;
 }
 
@@ -172,7 +196,26 @@ export function acceptApplicant(s: GameState, applicantId: number): GameEvent | 
   const total = leaseTotal(monthly, a.tenor);
   money(s, total, 'rent');
   s.applicants = s.applicants.filter((x) => x.doorId !== door.id);
+  closeDoor(s, door.id, a.id);
   return emit(s, 'bayar', `${a.tenant.name} masuk ${door.name}${furnished ? ' lengkap dengan perabot' : ''} untuk ${a.tenor} bulan dan membayar ${rupiah(total)}.`, door.id);
+}
+
+/** Alat tester: semua kamar kosong diisi penyewa yang bayarnya lancar. Kamar rusak dan kotor dibereskan dulu. */
+export function fillRooms(s: GameState): GameEvent | null {
+  const empty = s.doors.filter((d) => !d.lease);
+  let paid = 0;
+  for (const door of empty) {
+    door.damage = null; door.dirty = false; door.lostToPrice = 0;
+    const tenant = makeTenant(s, door), tenor = Math.max(...tenantData.types[tenant.type].tenors), monthly = askingPrice(door);
+    tenant.honesty = Math.max(tenant.honesty, 75); tenant.finance = Math.max(tenant.finance, 75);
+    door.lease = { tenant, monthly, furnished: !tenant.own && door.facilities.some(isFurniture), tenor, startDay: s.day, endDay: s.day + tenor * MONTH, renewal: null, arrears: null };
+    paid += leaseTotal(monthly, tenor);
+    closeDoor(s, door.id, 0);
+  }
+  if (!empty.length) return null;
+  s.applicants = s.applicants.filter((a) => !getDoor(s, a.doorId).lease);
+  money(s, paid, 'rent');
+  return emit(s, 'bayar', `${empty.length} kamar terisi. Sewa ${rupiah(paid)} masuk kas.`);
 }
 
 export function rejectApplicant(s: GameState, applicantId: number) {
@@ -233,15 +276,16 @@ export function sendReminder(s: GameState, doorId: number): string {
   const base = arrearsStage(daysLate(s, lease)) === 'pesan' ? 0.1 + 0.4 * (t.honesty / 100) * (t.finance / 100) : 0.03;
   if (!ar.plan && rand(s) < base) {
     payDebt(s, door, ar.debt);
-    return `${t.name}: “Maaf lupa, Pak! Sudah saya transfer semua ya.”`;
+    return `${t.name}: “Maaf lupa, {juragan}! Sudah saya transfer semua ya.”`;
   }
-  return pick(s, [`${t.name} membaca pesan, tapi belum membalas.`, `${t.name}: “Siap Pak, segera ya.”`, `${t.name}: “Besok, Pak.”`]);
+  return pick(s, [`${t.name} membaca pesan, tapi belum membalas.`, `${t.name}: “Siap {juragan}, segera ya.”`, `${t.name}: “Besok, {juragan}.”`]);
 }
 
 export function isHome(s: GameState, door: Door): boolean {
   const lease = door.lease;
   if (!lease) return false;
-  if (s.hour >= 16 || s.hour < 6) return true;
+  // Berangkat bergantian antara jam 6 dan 9, pulang antara jam 14.30 dan 16. Setelah itu semua ada.
+  if (s.hour >= 14.5 + (door.id * 5 % 7) / 7 * 1.5 || s.hour < 6 + (door.id * 3 % 8) / 8 * 3) return true;
   // Siang hari hanya sebagian yang ada. Tetap sama sepanjang hari itu.
   return lease.tenant.type === 'keluarga' || (s.day * 7 + door.id * 13) % 10 < 3;
 }
@@ -283,7 +327,7 @@ export function talk(s: GameState, v: Visit, approach: Approach) {
       addRep(s, -1);
     } else say('Janji harus ditepati. Saya butuh kepastian hari ini.', 'Senyumnya hilang. Dia mulai menghitung sesuatu di jarinya.', 20);
   } else if (ar.evidenceFound) {
-    if (genuine) say('Saya lihat buktinya. Ternyata memang berat ya.', 'Dia lega karena Bapak percaya.', 30);
+    if (genuine) say('Saya lihat buktinya. Ternyata memang berat ya.', 'Dia lega karena {juragan} percaya.', 30);
     else say('Lalu yang di depan kamar itu apa?', 'Dia menggaruk kepala. Alasannya habis.', 42);
   } else if (genuine) say('Boleh ceritakan lebih lengkap?', 'Ceritanya runtut, dan detailnya sama walau ditanya dua kali.', 12);
   else say('Boleh ceritakan lebih lengkap?', 'Ceritanya berubah di tengah jalan. Ada yang tidak cocok.', 12);
@@ -306,7 +350,7 @@ export function closeVisit(s: GameState, v: Visit, ask: 'lunas' | 'cicil'): stri
       payDebt(s, door, debt);
       return `${name} masuk sebentar lalu keluar membawa amplop. ${rupiah(debt)} lunas.`;
     }
-    return `${name}: “Belum bisa sekarang, Pak. Beri saya waktu.”`;
+    return `${name}: “Belum bisa sekarang, {juragan}. Beri saya waktu.”`;
   }
   if (rand(s) < 0.35 + v.score / 90) {
     const amount = Math.ceil(ar.debt / 3 / 1000) * 1000;
@@ -315,7 +359,7 @@ export function closeVisit(s: GameState, v: Visit, ask: 'lunas' | 'cicil'): stri
     if (door.lease?.arrears?.plan) door.lease.arrears.plan.left = 2;
     return `${name} setuju mencicil. ${rupiah(amount)} dibayar sekarang, sisanya tiap 7 hari.`;
   }
-  return `${name}: “Nanti saya pikirkan dulu, Pak.”`;
+  return `${name}: “Nanti saya pikirkan dulu, {juragan}.”`;
 }
 
 export function findEvidence(s: GameState, doorId: number): string {
@@ -416,7 +460,7 @@ export function buyLocation(s: GameState, id: LocationId, way: PayWay): GameEven
   money(s, -upfront(id, way), 'property');
   if (way === 'cicil') s.mortgage = { loc: id, monthly: t.monthly, left: t.months };
   s.doors.push(...makeDoors(id));
-  return emit(s, 'beli', `${l.name} di Jakarta ${l.kota[0].toUpperCase()}${l.kota.slice(1)} resmi milik Bapak. ${l.doors.length} pintu siap disewakan.`);
+  return emit(s, 'beli', `${l.name} di Jakarta ${l.kota[0].toUpperCase()}${l.kota.slice(1)} resmi milik {juragan}. ${l.doors.length} pintu siap disewakan.`);
 }
 
 /** Berangkat ke lokasi lain. Waktu berjalan selama perjalanan. */
@@ -436,16 +480,59 @@ export function startBuild(s: GameState, plot: number, design: DesignId): GameEv
   return emit(s, 'beli', `${DESIGNS[design].name} mulai dibangun di ${PLOT_INFO[plot].name}. ${rupiah(cost)} dibayar, selesai dalam ${DESIGNS[design].days} hari.`);
 }
 
+/** Naik tingkat. Bangunannya tetap dihuni, jadi sewa yang sedang berjalan tidak terganggu. */
+export function startUpgrade(s: GameState, plot: number, design: DesignId): GameEvent | null {
+  const b = buildOn(s, plot);
+  if (!b || upgradeBlocker(s, b, design)) return null;
+  const cost = upgradeCost(b, design);
+  money(s, -cost, 'property');
+  Object.assign(b, { from: b.design, design, start: s.day + s.hour / 24, phase: 0, done: false });
+  return emit(s, 'beli', `${PLOT_INFO[plot].name} mulai dinaikkan jadi ${DESIGNS[design].name}. ${rupiah(cost)} dibayar, selesai dalam ${buildDays(b)} hari. Penyewanya tetap tinggal.`);
+}
+/** Alat tester: semua bangunan langsung naik ke tingkat teratas, gratis. */
+export function upgradeAll(s: GameState): GameEvent | null {
+  finishBuild(s);
+  const top = designIds.find((id) => DESIGNS[id].tier === TOP_TIER)!, list = s.builds.filter((b) => b.done && b.design !== top);
+  for (const b of list) { Object.assign(b, { from: b.design, design: top, start: s.day + s.hour / 24, phase: 0, done: false }); finishBuild(s); }
+  return list.length ? emit(s, 'selesai', `${list.length} bangunan sekarang ${DESIGNS[top].name}.`) : null;
+}
+
+/** Alat tester: bangunan yang sedang dikerjakan langsung jadi, tanpa biaya tambahan. */
+export function finishBuild(s: GameState): GameEvent | null {
+  const b = activeBuild(s);
+  return b ? tickBuild(s, b.start + buildDays(b) + 0.001) : null;
+}
+
+/** Alat tester: semua lahan yang masih kosong langsung berdiri bangunan, gratis. */
+export function buildAll(s: GameState, design: DesignId = 'petak'): GameEvent | null {
+  const before = s.doors.length;
+  finishBuild(s);
+  PLOT_INFO.forEach((_, plot) => {
+    if (s.builds.some((b) => b.plot === plot)) return;
+    s.builds.push({ plot, design, start: s.day + s.hour / 24, phase: 0, done: false, doors: [] });
+    finishBuild(s);
+  });
+  return s.doors.length > before ? emit(s, 'selesai', `Semua lahan sudah terbangun. Bertambah ${s.doors.length - before} pintu.`) : null;
+}
+/** Alat tester: kas bertambah tanpa tercatat di buku bulanan. */
+export function giveCash(s: GameState, amount: number): GameEvent {
+  s.cash += amount;
+  return emit(s, 'bayar', `Kas ditambah ${rupiah(amount)}.`);
+}
+
 /** Memajukan pembangunan sampai saat `now`. Mengembalikan kejadian kalau tahapnya berganti atau selesai. */
 export function tickBuild(s: GameState, now: number): GameEvent | null {
   const b = activeBuild(s);
   if (!b) return null;
   const p = progress(b, now), phase = phaseAt(p);
   if (p >= 1) {
-    const doors = newDoors(s, b);
-    b.done = true; b.doors = doors.map((d) => d.id);
+    const doors = newDoors(b), kept = s.doors.filter((d) => b.doors.includes(d.id)), renov = !!b.from;
+    // Kamar lama ikut mendapat fasilitas desain baru, dan yang sudah dibeli sendiri tidak hilang.
+    for (const d of kept) { d.facilities = [...new Set([...d.facilities, ...DESIGNS[b.design].facilities])]; d.damage = null; }
+    b.done = true; b.doors.push(...doors.map((d) => d.id)); delete b.from;
     s.doors.push(...doors);
     addRep(s, 2);
+    if (renov) return emit(s, 'selesai', `${PLOT_INFO[b.plot].name} sekarang ${DESIGNS[b.design].name}.${doors.length ? ` Bertambah ${doors.length} pintu, ${doors[0].name} sampai ${doors.at(-1)!.name}.` : ''} Harga pasangnya ikut naik.`);
     return emit(s, 'selesai', `${DESIGNS[b.design].name} selesai. ${doors[0].name} sampai ${doors.at(-1)!.name} siap disewakan.`);
   }
   if (phase <= b.phase) return null;
@@ -469,21 +556,28 @@ export function advanceDay(s: GameState): GameEvent[] {
 
   s.applicants = s.applicants.filter((a) => a.leavesOn > s.day && !a.refused);
   // Yang kemarin belum sempat selesai melihat kamar dianggap sudah memutuskan.
-  for (const a of [...s.applicants]) if (a.stage === 'lihat') finishViewing(s, a.id);
+  for (const a of [...s.applicants]) if (a.stage === 'lihat' && a.arriveDay < s.day) finishViewing(s, a.id);
   for (const door of s.doors) {
-    if (door.lease || door.damage || door.dirty || s.applicants.filter((a) => a.doorId === door.id).length >= 2) continue;
-    const chance = 0.28 * (1.9 - door.priceFactor) * (0.6 + s.reputation / 100) * (isWeekend(s.day) ? 1.6 : 1);
+    if (door.lease || door.damage || door.dirty || s.applicants.filter((a) => a.doorId === door.id).length + openChats(s, door.id) >= 2) continue;
+    // Tanpa iklan hanya orang yang kebetulan lewat dan membaca papan Kosong.
+    const chance = (door.ad ? 1.1 : 0.3) * 0.28 * (1.9 - door.priceFactor) * (0.6 + s.reputation / 100) * (isWeekend(s.day) ? 1.6 : 1);
     if (rand(s) < Math.min(0.95, chance)) {
       const remote = door.loc !== 'melati';
       if (remote && s.applicants.filter((a) => getDoor(s, a.doorId).loc !== 'melati').length >= economy.maxRemoteApplicants) continue;
       if (!remote && s.applicants.filter((a) => getDoor(s, a.doorId).loc === 'melati').length >= economy.maxLocalApplicants) continue;
+      if (door.ad) {
+        const tenant = makeTenant(s, door);
+        newChat(s, door, tenant, pick(s, tenantData.types[tenant.type].tenors), () => rand(s));
+        continue;
+      }
       const a = addApplicant(s, door);
       if (!remote) push('calon', `${a.tenant.name} datang untuk melihat ${door.name}.`, door.id);
       // Kamar di lokasi lain sudah dilihat sendiri, lalu calon datang ke Kampung Melati.
-      else if (finishViewing(s, a.id)?.fits) push('calon', `${a.tenant.name} cocok dengan ${door.name} di ${LOCATIONS[door.loc].name} dan datang mencari Bapak.`, door.id);
+      else if (finishViewing(s, a.id)?.fits) push('calon', `${a.tenant.name} cocok dengan ${door.name} di ${LOCATIONS[door.loc].name} dan datang mencari {juragan}.`, door.id);
     }
   }
 
+  out.push(...tick(s));
   if (dayOfMonth(s.day) === 1) closeMonth(s, push);
   return out;
 }

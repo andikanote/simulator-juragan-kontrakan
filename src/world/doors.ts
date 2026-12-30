@@ -1,22 +1,24 @@
 import * as THREE from 'three';
 import * as sim from '../sim/sim';
 import type { FacilityId, GameState } from '../sim/types';
-import { Builder, parkedBikeProps, sign, signTexture } from './build';
+import { Builder, parkedBikeProps, sign, signTexture, swap, type Collider } from './build';
+import { toWorld } from './buildings';
 import type { Character } from './character';
-import { at, doorSpots, type DoorSpot, type Style } from './layout';
+import { at, doorSpots, twoFloors, type DoorSpot, type Style } from './layout';
 import { LAMP_2700K, enhance } from './materials';
 
 interface View {
   id: number; root: THREE.Group; glass: THREE.MeshLambertMaterial; bulb: THREE.MeshBasicMaterial; lamp: THREE.Vector4;
-  damage: THREE.Group; dirt: THREE.Group; props: Record<string, THREE.Object3D>; items: [FacilityId, THREE.Object3D][]; tag: THREE.Sprite; tagText: string;
+  damage: THREE.Group; dirt: THREE.Group; props: Record<string, THREE.Object3D>; items: [FacilityId, THREE.Object3D][]; tag: THREE.Sprite; tagText: string; spot: DoorSpot; solid: Collider[]; solidFor: string;
 }
 const DOOR: Record<Style, { door: string; frame: string; knob: string }> = {
   lama: { door: '#7a4326', frame: '#5f3a22', knob: '#e0b84c' }, petak: { door: '#3f6b57', frame: '#f1ead9', knob: '#e0b84c' },
   modern: { door: '#8a5a35', frame: '#262a30', knob: '#d5d8da' }, susun: { door: '#2b5a86', frame: '#f4f2ec', knob: '#e8e4d8' },
+  griya: { door: '#5a3620', frame: '#2a2c2f', knob: '#d9b869' },
 };
 const PAINTS = ['#e9b9a0', '#b9d3c0', '#f0d79a', '#bccfe2', '#dcc3dd'];
 /** Jendela tiap gaya: [tengah, lebar]. */
-export const windowOf = (style: Style, w = 4): [number, number] => (style === 'modern' ? [1.2, 1.15] : [w / 2 - 0.55, 0.7]);
+export const windowOf = (style: Style, w = 4): [number, number] => (style === 'modern' || style === 'griya' ? [1.2, 1.15] : [w / 2 - 0.55, 0.7]);
 
 /** Kondisi pintu terlihat langsung di model: lampu, atap bocor, sampah, dan barang yang sudah dibeli. */
 export class DoorViews {
@@ -26,13 +28,25 @@ export class DoorViews {
   private mat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }));
   get lamps() { return this.views.map((v) => v.lamp); }
 
-  constructor(private scene: THREE.Scene) { this.sync(); }
+  constructor(private scene: THREE.Scene, private colliders: Collider[]) { this.sync(); }
+
+  /** Bangku, ember, sampah, dan barang bukti di depan kamar ikut menahan badan selama terlihat. Yang di lantai atas tidak terjangkau. */
+  private harden(v: View) {
+    const d = v.spot, shown = Object.keys(v.props).find((k) => v.props[k].visible) ?? '', key = `${v.damage.visible}${v.dirt.visible}${shown}`;
+    if (d.y || v.solidFor === key) return;
+    v.solidFor = key;
+    const tight = twoFloors(d.style), px = d.w / 2 - 0.5, pz = tight ? 0.8 : 2.4, list: [number, number, number, number, number][] = [[-(d.w / 2 - 0.55), tight ? 0.4 : 1.3, 0.5, 0.5, 1]];
+    if (v.damage.visible) list.push([-0.2, tight ? 0.4 : 1.5, 0.4, 0.4, 0.6]);
+    if (v.dirt.visible) list.push(...([[0.7, 0, 0.5], [0.4, 0.5, 0.4], [-0.8, 0.1, 0.45]] as const).map(([x, z, s]) => [x, tight ? 0.45 + z * 0.7 : 1.1 + z, s, s, 0.5] as [number, number, number, number, number]));
+    if (shown) list.push([px, pz, ...({ motor: [1.76, 0.44, 1.2], kardus: [1.2, 0.35, 0.85], obat: [0.6, 0.6, 0.7] }[shown] as [number, number, number])]);
+    v.solid = swap(this.colliders, v.solid, list.map((s) => ({ ...toWorld(d, s), body: true })));
+  }
 
   /** Samakan dengan daftar pintu, yang bertambah kalau ada bangunan baru. */
   sync() {
-    for (const v of this.views.filter((x) => !doorSpots.some((d) => d.id === x.id))) {
+    for (const v of this.views.filter((x) => !doorSpots.some((d) => d.id === x.id && d.style === x.spot.style))) {
       v.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
-      this.scene.remove(v.root);
+      this.scene.remove(v.root); swap(this.colliders, v.solid, []);
       this.labels.splice(this.labels.indexOf(v.tag), 1);
       this.views.splice(this.views.indexOf(v), 1);
     }
@@ -41,7 +55,7 @@ export class DoorViews {
 
   /** Semua ukuran memakai koordinat muka bangunan: x ke samping, z ke depan. */
   private make(d: DoorSpot): View {
-    const { mat } = this, look = DOOR[d.style], tight = d.style === 'susun', [wx, ww] = windowOf(d.style, d.w), pitched = d.style === 'lama' || d.style === 'petak';
+    const { mat } = this, look = DOOR[d.style], tight = twoFloors(d.style), [wx, ww] = windowOf(d.style, d.w), pitched = d.style === 'lama' || d.style === 'petak';
     const g = new THREE.Group();
     g.position.set(d.fx, d.y, d.fz); g.rotation.y = d.ry;
     this.scene.add(g);
@@ -95,7 +109,7 @@ export class DoorViews {
     const spot = new THREE.Vector3();
     tag.onBeforeRender = (_r, _s, cam) => { const k = Math.min(1, spot.setFromMatrixPosition(tag.matrixWorld).distanceTo(cam.position) / 13); tag.scale.set(1.5 * k, 0.43 * k, 1); tag.updateMatrixWorld(); };
     this.labels.push(tag);
-    return { id: d.id, root: g, glass, bulb, lamp: light, damage, dirt, props, items, tag, tagText: '-' };
+    return { id: d.id, root: g, glass, bulb, lamp: light, damage, dirt, props, items, tag, tagText: '-', spot: d, solid: [], solidFor: '-' };
   }
 
   private setTag(v: View, text: string, bg: string) {
@@ -124,6 +138,7 @@ export class DoorViews {
       const late = door.lease ? sim.daysLate(s, door.lease) : 0;
       const prop = ar && late >= 31 ? sim.excuseOf(door.lease!).prop : '';
       for (const k in v.props) v.props[k].visible = k === prop;
+      this.harden(v);
       if (door.damage) this.setTag(v, 'Rusak', '#b86a12');
       else if (door.dirty) this.setTag(v, 'Perlu dibersihkan', '#6b5a48');
       else if (ar) this.setTag(v, `Nunggak ${late} hari`, '#a8261f');

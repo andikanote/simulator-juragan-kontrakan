@@ -9,12 +9,12 @@
   "women": ["Wulan", "Tari", "Fitri", "Lestari", "Dewi", "Mega", "Ayu", "Nisa", "Rani", "Sari", "Putri", "Indah", "Citra", "Melati", "Yuni", "Ratna", "Wati", "Laras", "Kartini", "Nurul"],
   "names": ["Rizky", "Wulan", "Bagas", "Tari", "Yanto", "Fitri", "Agus", "Lestari", "Iwan", "Dewi", "Hendra", "Mega", "Slamet", "Ayu", "Joko", "Nisa", "Ucok", "Rani", "Toni", "Sari", "Asep", "Putri", "Bayu", "Indah", "Citra", "Dimas", "Melati", "Eko", "Yuni", "Fajar", "Ratna", "Galih", "Wati", "Hasan", "Laras", "Imam", "Kartini", "Rudi", "Nurul", "Surya"],
   "excuses": [
-    { "text": "Dompet saya hilang di angkot, Pak. Semua uang sewa ada di situ.", "genuine": false, "evidence": "Ada motor baru dengan plastik jok yang belum dilepas.", "prop": "motor" },
-    { "text": "Kantor belum gajian, Pak. Katanya sistemnya lagi error.", "genuine": false, "evidence": "Ada kardus TV 43 inci. Tanggal di struknya kemarin.", "prop": "kardus" },
-    { "text": "Kucing saya sakit, Pak. Biaya dokternya mahal sekali.", "genuine": false, "evidence": "Tidak ada kucing. Yang ada tumpukan bungkus makanan pesan antar.", "prop": "kardus" },
-    { "text": "Besok, Pak. Transferan saya nyangkut.", "genuine": false, "evidence": "Ada motor baru, lengkap dengan helm yang senada.", "prop": "motor" },
-    { "text": "Ibu saya dirawat, Pak. Uangnya kepakai buat rumah sakit.", "genuine": true, "evidence": "Ada kantong obat dan kuitansi rumah sakit. Ceritanya benar.", "prop": "obat" },
-    { "text": "Saya baru kena PHK, Pak. Lagi cari kerja ke mana-mana.", "genuine": true, "evidence": "Ada map lamaran kerja dan surat PHK. Ceritanya benar.", "prop": "obat" },
-    { "text": "Dagangan lagi sepi, Pak. Bulan ini betul-betul seret.", "genuine": true, "evidence": "Ada karung stok yang belum laku. Ceritanya benar.", "prop": "obat" }
+    { "text": "Dompet saya hilang di angkot, {juragan}. Semua uang sewa ada di situ.", "genuine": false, "evidence": "Ada motor baru dengan plastik jok yang belum dilepas.", "prop": "motor" },
+    { "text": "Kantor belum gajian, {juragan}. Katanya sistemnya lagi error.", "genuine": false, "evidence": "Ada kardus TV 43 inci. Tanggal di struknya kemarin.", "prop": "kardus" },
+    { "text": "Kucing saya sakit, {juragan}. Biaya dokternya mahal sekali.", "genuine": false, "evidence": "Tidak ada kucing. Yang ada tumpukan bungkus makanan pesan antar.", "prop": "kardus" },
+    { "text": "Besok, {juragan}. Transferan saya nyangkut.", "genuine": false, "evidence": "Ada motor baru, lengkap dengan helm yang senada.", "prop": "motor" },
+    { "text": "Ibu saya dirawat, {juragan}. Uangnya kepakai buat rumah sakit.", "genuine": true, "evidence": "Ada kantong obat dan kuitansi rumah sakit. Ceritanya benar.", "prop": "obat" },
+    { "text": "Saya baru kena PHK, {juragan}. Lagi cari kerja ke mana-mana.", "genuine": true, "evidence": "Ada map lamaran kerja dan surat PHK. Ceritanya benar.", "prop": "obat" },
+    { "text": "Dagangan lagi sepi, {juragan}. Bulan ini betul-betul seret.", "genuine": true, "evidence": "Ada karung stok yang belum laku. Ceritanya benar.", "prop": "obat" }
   ]
 }

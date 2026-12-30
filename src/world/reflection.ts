@@ -7,7 +7,10 @@ export class PlanarReflection {
   private cam = new THREE.PerspectiveCamera();
   private look = new THREE.Vector3(); private rot = new THREE.Matrix4(); private plane = new THREE.Plane(); private clip = new THREE.Vector4(); private q = new THREE.Vector4();
 
-  constructor(private y: number) { U.uReflect.value = this.target.texture; }
+  /** Pengganti pantulan selama pantulannya sendiri digambar. GPU menolak benda yang membaca gambar yang sedang ditulis. */
+  private blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+
+  constructor(private y: number) { U.uReflect.value = this.target.texture; this.blank.needsUpdate = true; }
 
   resize(w: number, h: number, scale: number) { this.target.setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))); }
 
@@ -37,7 +40,10 @@ export class PlanarReflection {
     const old = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.clear();
+    const on = U.uReflectOn.value;
+    U.uReflect.value = this.blank; U.uReflectOn.value = 0;
     renderer.render(scene, cam);
+    U.uReflect.value = this.target.texture; U.uReflectOn.value = on;
     renderer.setRenderTarget(old);
     hide.forEach((o, i) => { o.visible = was[i]; });
   }

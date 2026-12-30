@@ -21,7 +21,7 @@ export class Splash {
   private center = new THREE.Vector2();
   private clear = new THREE.Color();
 
-  constructor(scene: THREE.Scene, ground: THREE.Object3D[], private dry: number[][]) {
+  constructor(scene: THREE.Scene, ground: THREE.Object3D[], private dry: number[][], private roofs: { x0: number; x1: number; z0: number; z1: number }[]) {
     U.uStep.value = this.target.texture;
     // Peta yang sama dengan shader, supaya percikan tepat di genangan yang terlihat. Urutannya aspal lalu paving.
     this.maps = ground.slice(0, 2).map((m) => ((m as THREE.Mesh).material as THREE.MeshStandardMaterial).roughnessMap!.image as { data: Uint8Array; width: number });
@@ -156,8 +156,8 @@ export class Splash {
     this.rainDebt = Math.min(20, this.rainDebt + dt * U.uRain.value * 130);
     for (; this.rainDebt > 1; this.rainDebt--) {
       const px = x + (Math.random() - 0.5) * 18, pz = z + (Math.random() - 0.5) * 18;
-      // Saung dan teras punya atap.
-      if (px < -11 && pz < 15 || (Math.abs(px + 0.7) < 2.7 && Math.abs(pz + 5.6) < 2.5) || this.puddle(px, pz) < 0.3) continue;
+      // Blok A, pos ronda, dan kedua parkiran punya atap.
+      if (this.roofs.some((r) => px > r.x0 && px < r.x1 && pz > r.z0 && pz < r.z1) || this.puddle(px, pz) < 0.3) continue;
       const y = pz > STREET.z0 && pz < STREET.z1 ? -0.05 : 0.03;
       for (let i = 0; i < 3; i++) this.drop(px, y, pz, (Math.random() - 0.5) * 0.9, 0.7 + Math.random() * 0.6, (Math.random() - 0.5) * 0.9, 0.005 + Math.random() * 0.005);
     }

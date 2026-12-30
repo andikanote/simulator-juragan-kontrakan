@@ -1,13 +1,17 @@
 {
   "plots": [
-    { "name": "Lahan Kiri Depan", "rooms": 2 }, { "name": "Lahan Kiri Belakang", "rooms": 2 }, { "name": "Lahan Dekat Gapura", "rooms": 3 },
-    { "name": "Lahan Kanan Depan", "rooms": 2 }, { "name": "Lahan Kanan Tengah", "rooms": 2 }, { "name": "Lahan Kanan Belakang", "rooms": 2 }
+    { "name": "Blok A Tengah", "rooms": 2, "blok": "A", "first": 4 }, { "name": "Blok B Belakang", "rooms": 2, "blok": "B", "first": 1 }, { "name": "Blok A Belakang", "rooms": 3, "blok": "A", "first": 6 },
+    { "name": "Blok B Depan", "rooms": 2, "blok": "B", "first": 7 }, { "name": "Blok B Tengah Depan", "rooms": 2, "blok": "B", "first": 5 }, { "name": "Blok B Tengah Belakang", "rooms": 2, "blok": "B", "first": 3 },
+    { "name": "Blok A Depan", "rooms": 3, "blok": "A", "first": 1 }
   ],
   "designs": {
-    "petak": { "name": "Petak Kampung", "floors": 1, "perDoor": 5000000, "days": 6, "facilities": [], "about": "Genteng merah dan teras kayu, serasi dengan deret lama. Paling murah dan paling cepat jadi." },
-    "modern": { "name": "Petak Modern", "floors": 1, "perDoor": 8000000, "days": 9, "facilities": ["kamar_mandi", "dapur", "keramik"], "about": "Atap datar, kisi kayu, dan jendela lebar. Sudah ada kamar mandi, dapur, dan keramik." },
-    "susun": { "name": "Kontrakan Dua Lantai", "floors": 2, "perDoor": 5500000, "days": 14, "facilities": ["kamar_mandi"], "about": "Pintunya dua kali lipat di tanah yang sama. Modalnya besar, sewanya paling banyak." }
+    "lama": { "name": "Deret Lama", "tier": 1, "floors": 1, "perDoor": 4000000, "days": 6, "facilities": [], "about": "Tiga pintu pertama, warisan keluarga." },
+    "petak": { "name": "Petak Kampung", "tier": 1, "floors": 1, "perDoor": 5000000, "days": 6, "facilities": [], "about": "Genteng merah dan teras kayu, serasi dengan deret lama. Paling murah dan paling cepat jadi." },
+    "modern": { "name": "Petak Modern", "tier": 2, "floors": 1, "perDoor": 8000000, "days": 9, "facilities": ["kamar_mandi", "dapur", "keramik"], "about": "Atap datar, kisi kayu, dan jendela lebar. Sudah ada kamar mandi, dapur, dan keramik." },
+    "susun": { "name": "Kontrakan Dua Lantai", "tier": 3, "floors": 2, "perDoor": 5500000, "days": 14, "facilities": ["kamar_mandi"], "about": "Pintunya dua kali lipat di tanah yang sama. Modalnya besar, kamarnya paling banyak." },
+    "griya": { "name": "Griya Premium", "tier": 4, "floors": 2, "perDoor": 10500000, "days": 18, "facilities": ["kamar_mandi", "dapur", "keramik", "ac", "token"], "about": "Tingkat teratas. Dua lantai dengan balkon kaca, kisi kayu, AC, dapur, keramik, dan meteran token di tiap kamar." }
   },
+  "upgrade": { "credit": 0.5, "speed": 0.7 },
   "phases": [
     { "name": "Pondasi", "until": 0.18, "text": "Tukang menggali dan mengecor pondasi.", "load": "Batu kali, pasir, dan semen" },
     { "name": "Dinding", "until": 0.55, "text": "Bata naik baris demi baris.", "load": "Bata merah dan semen" },

@@ -11,6 +11,28 @@ const KEYS: Key[] = [
 const tmp = new THREE.Color();
 
 /** Kubah langit, matahari, dan cahaya sekitar menurut jam dan hujan. */
+/** Setengah lebar daerah bayangan rapat, dalam meter. */
+const NEAR = 7.5;
+// Matahari memakai peta bayangan rapat di dekat pemain, lalu beralih halus ke peta yang mencakup seluruh kampung.
+{
+  const chunk = THREE.ShaderChunk as Record<string, string>, src = chunk.lights_fragment_begin, wide = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]', at = src.indexOf(wide), end = src.indexOf(';', at) + 1;
+  const pick = (n: number) => `getShadow( directionalShadowMap[ ${n} ], directionalLightShadows[ ${n} ].shadowMapSize, directionalLightShadows[ ${n} ].shadowIntensity, directionalLightShadows[ ${n} ].shadowBias, directionalLightShadows[ ${n} ].shadowRadius, vDirectionalShadowCoord[ ${n} ] )`;
+  const add = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );', last = src.indexOf(add, end);
+  if (at < 0 || last < 0) console.warn('Potongan shader bayangan berubah, bayangan rapat tidak dipakai.');
+  else chunk.lights_fragment_begin = `${src.slice(0, at)}
+    #if NUM_DIR_LIGHT_SHADOWS > 1 && UNROLLED_LOOP_INDEX == 0
+    if ( directLight.visible && receiveShadow ) {
+      vec2 rim = abs( vDirectionalShadowCoord[ 1 ].xy / vDirectionalShadowCoord[ 1 ].w - 0.5 ) * 2.0; float away = smoothstep( 0.82, 0.98, max( rim.x, rim.y ) );
+      directLight.color *= mix( away < 1.0 ? ${pick(1)} : 1.0, away > 0.0 ? ${pick(0)} : 1.0, away );
+    }
+    #elif NUM_DIR_LIGHT_SHADOWS < 2
+    ${src.slice(at, end)}
+    #endif${src.slice(end, last)}
+    #if NUM_DIR_LIGHT_SHADOWS < 2 || UNROLLED_LOOP_INDEX != 1
+    ${add}
+    #endif${src.slice(last + add.length)}`;
+}
+
 export class Sky {
   readonly top = new THREE.Color(); readonly horizon = new THREE.Color();
   readonly dir = new THREE.Vector3(0, 1, 0);
@@ -19,7 +41,9 @@ export class Sky {
   readonly dome: THREE.Mesh;
   /** Kilat sesaat saat hujan deras. */
   readonly flash = { value: 0 };
-  private shadowHour = -9;
+  /** Bayangan rapat di sekitar pemain. Tidak menambah cahaya, hanya peta bayangannya yang dipakai oleh matahari. */
+  readonly near = new THREE.DirectionalLight('#fff', 0);
+  private drawn = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene) {
     const s = this.sun;
@@ -28,6 +52,11 @@ export class Sky {
     Object.assign(s.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 10, far: 170 });
     s.shadow.radius = 1.6; s.shadow.normalBias = 0.09; s.shadow.bias = -0.0004;
     s.target.position.set(0, 0, 8);
+    const n = this.near;
+    n.castShadow = true; n.shadow.mapSize.set(1536, 1536);
+    Object.assign(n.shadow.camera, { left: -NEAR, right: NEAR, top: NEAR, bottom: -NEAR, near: 1, far: 90 });
+    n.shadow.radius = 1.8; n.shadow.normalBias = 0.018; n.shadow.bias = -0.0005; n.target.position.y = -500;
+    s.shadow.autoUpdate = n.shadow.autoUpdate = false;
     scene.fog = new THREE.Fog('#fff', 55, 230);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(230, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
@@ -57,7 +86,7 @@ export class Sky {
     }));
     this.dome.renderOrder = 8;
     this.dome.frustumCulled = false;
-    scene.add(s, s.target, this.hemi, this.dome);
+    scene.add(s, s.target, n, n.target, this.hemi, this.dome);
   }
 
   /** Mengembalikan true kalau bayangan perlu digambar ulang. */
@@ -84,14 +113,29 @@ export class Sky {
     U.uSkyRefl.value.copy(this.horizon).lerp(this.top, 0.25); U.uSkyTop.value.copy(this.top); U.uGround.value.copy(this.hemi.groundColor).multiplyScalar(0.8);
     U.uNight.value = 1 - THREE.MathUtils.smoothstep(hour, 5, 6.4) * (1 - THREE.MathUtils.smoothstep(hour, 17.3, 18.9));
     this.dome.position.set(eye.x, 0, eye.z);
-    if (Math.abs(hour - this.shadowHour) < 0.05) return false;
-    this.shadowHour = hour;
     // Pagi dari kanan depan, sore terbenam di belakang deret pintu.
     const day = hour > 5.5 && hour < 18.6 ? (hour - 5.5) / 13.1 : 0.4;
     const ang = Math.PI * (0.06 + day * 0.87);
     this.dir.set(Math.cos(ang), Math.sin(ang) * 0.95 + 0.06, 0.62 - day * 1.05).normalize();
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.dir, 85);
     this.sun.updateMatrixWorld();
+    // Mataharinya bergerak halus tiap gambar. Peta yang jauh cukup digambar ulang setelah bergeser sedikit.
+    if (this.dir.distanceToSquared(this.drawn) < 1e-5) return false;
+    this.drawn.copy(this.dir);
     return true;
+  }
+
+  /** Letakkan bayangan rapat di sekitar satu titik, digeser per piksel supaya tepinya tidak bergetar. `null` berarti tidak dipakai. */
+  focus(at: { x: number; y: number; z: number } | null) {
+    const { near, dir } = this, to = near.target.position;
+    if (!at) to.set(0, -500, 0);
+    else {
+      const x = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), y = dir.clone().cross(x), step = (NEAR * 2) / near.shadow.mapSize.x, snap = (v: number) => Math.round(v / step) * step;
+      to.set(at.x, at.y, at.z);
+      const a = to.dot(x), b = to.dot(y);
+      to.addScaledVector(x, snap(a) - a).addScaledVector(y, snap(b) - b);
+    }
+    near.position.copy(to).addScaledVector(dir, 45);
+    near.updateMatrixWorld(); near.target.updateMatrixWorld();
   }
 }

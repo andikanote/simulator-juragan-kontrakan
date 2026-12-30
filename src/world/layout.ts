@@ -1,6 +1,16 @@
-// Denah Kampung Melati mengikuti concept art: deret pintu di kiri Gang Utama,
-// halaman bersama di tengah, area ekspansi di kiri belakang dan kanan, jalan raya di depan.
-export const ROW = { back: -18, front: -13, top: 14 };
+// Denah Kontrakan Kampung Melati, sirkulasi satu arah: masuk di kiri, memutar di belakang, keluar di kanan.
+// Blok A di kiri menghadap timur, Blok B di kanan menghadap barat, di antaranya taman dan parkir motor.
+// Pos ronda di depan kiri, parkir mobil di sisi kanan, jalan raya di selatan (z positif).
+export const LOT = { x0: -24, x1: 20.8, z0: -28.6, z1: 20 };
+/** Tengah jalur masuk dan jalur keluar, serta setengah lebarnya. */
+export const IN_X = -11, OUT_X = 11, LANE = 2.4;
+/** Tengah jalur di belakang bangunan. */
+export const BACK_Z = -24.1;
+/** Zebra cross ke rumah juragan. */
+export const ZEBRA_X = -6.6;
+export const ROW = { back: -21, front: -16, top: 14 };
+/** Muka Blok B, menghadap barat. */
+const B_FRONT = 2.6;
 import type { DesignId } from '../sim/types';
 
 /** Semua kamar sama besar: lebar 4 m, dalam 5 m, jadi 20 m² seperti di doors.json. */
@@ -15,16 +25,19 @@ export const at = (f: Front, side: number, out: number) => ({
 });
 /** Tempat berdiri untuk mengetuk. Pintu lantai atas dipanggil dari bawah. */
 export const knockAt = (d: DoorSpot) => at(d, 0, d.y ? 3.1 : 1.1);
-export const evidenceAt = (d: DoorSpot) => at(d, d.w / 2 - 0.5, d.style === 'susun' ? 2.7 : 2.4);
+export const evidenceAt = (d: DoorSpot) => at(d, d.w / 2 - 0.5, twoFloors(d.style) ? 2.7 : 2.4);
 
 /** Bertambah saat kontrakan baru selesai dibangun. */
-export const doorSpots: DoorSpot[] = [1, 2, 3].map((id) => ({ id, name: `K-0${id}`, fx: ROW.front, fz: ROW.top - ROOM_WIDTH * (id - 0.5), ry: Math.PI / 2, w: ROOM_WIDTH, y: 0, style: 'lama' }));
+export const doorSpots: DoorSpot[] = [1, 2, 3].map((id) => ({ id, name: `A-0${id}`, fx: ROW.front, fz: ROW.top - ROOM_WIDTH * (id - 0.5), ry: Math.PI / 2, w: ROOM_WIDTH, y: 0, style: 'lama' }));
 
 /** Lahan ekspansi, urutannya sama dengan designs.json. */
 export interface Plot extends Front { x: number; z: number; w: number; d: number; /** Titik truk berhenti. */ road: [number, number][] }
-const left = (z: number): Plot => ({ x: -15, z, w: 8, d: 8, fx: -13.6, fz: z, ry: Math.PI / 2, road: [[-8.9, z + 1]] });
-const right = (z: number, d: number): Plot => ({ x: 14.7, z, w: 8.6, d, fx: 13, fz: z, ry: -Math.PI / 2, road: [[-8.7, -11.6], [8.9, -11.6], [9.2, z - 1]] });
-export const PLOTS: Plot[] = [left(-4.2), left(-12.8), { x: 6, z: 15.4, w: 13, d: 7.2, fx: 6, fz: 14, ry: Math.PI, road: [[-8.2, 12.2], [-2.6, 12.2]] }, right(7.5, 8), right(-1.5, 8), right(-11, 9)];
+const blokA = (z: number, d: number): Plot => ({ x: -17.55, z, w: 7.3, d, fx: ROW.front, fz: z, ry: Math.PI / 2, road: [[IN_X + 0.6, z + 1]] });
+const blokB = (z: number, stop: number): Plot => ({ x: 4.15, z, w: 7.3, d: 8, fx: B_FRONT, fz: z, ry: -Math.PI / 2, road: [[IN_X + 0.6, stop]] });
+/** Bersama deret lama, tiap blok berisi delapan kamar dengan celah satu meter antar bangunan. */
+export const PLOTS: Plot[] = [blokA(-3, 8), blokB(-17, -16), blokA(-14, 12), blokB(10, 13), blokB(1, -5), blokB(-8, -9), blokA(8, 12)];
+/** Bangunan yang punya selasar atas dan tangga di depan. */
+export const twoFloors = (style: Style) => style === 'susun' || style === 'griya';
 export const UPPER = 3.06;
 export const roomSide = (i: number, rooms: number) => (i - (rooms - 1) / 2) * ROOM_WIDTH;
 export function spotsOn(plot: number, design: DesignId, rooms: number, doors: { id: number; name: string }[]): DoorSpot[] {
@@ -33,22 +46,38 @@ export function spotsOn(plot: number, design: DesignId, rooms: number, doors: { 
 }
 
 /** Lantai yang lebih tinggi dari tanah: teras. */
-export const terraces: { x0: number; x1: number; z0: number; z1: number }[] = [{ x0: ROW.front, x1: -11.15, z0: ROW.top - 3 * ROOM_WIDTH, z1: ROW.top }];
+export const terraces: { x0: number; x1: number; z0: number; z1: number }[] = [{ x0: ROW.front, x1: ROW.front + 1.85, z0: ROW.top - 3 * ROOM_WIDTH, z1: ROW.top }];
+export interface Bed { x0: number; x1: number; z0: number; z1: number; h: number }
+/** Taman di dalam tembok, terakhir pulau taman dengan pohon peneduh. */
+export const ISLAND: Bed = { x0: -8, x1: -5.4, z0: -3, z1: 8, h: 0.16 };
+export const BEDS: Bed[] = [
+  { x0: -23.8, x1: -21.2, z0: -26.8, z1: 19.8, h: 0.06 }, { x0: -23.8, x1: 20.6, z0: -28.4, z1: -26.8, h: 0.06 }, { x0: 19.5, x1: 20.6, z0: -26.8, z1: 19.8, h: 0.06 },
+  { x0: -7.7, x1: 7.7, z0: 17.8, z1: 19.8, h: 0.06 }, { x0: 13.7, x1: 19.5, z0: 9.3, z1: 19.8, h: 0.06 }, { x0: 13.7, x1: 19.5, z0: -21.6, z1: -13.6, h: 0.06 },
+  { x0: 7.8, x1: 8.4, z0: -21, z1: 14, h: 0.06 }, { x0: 2.6, x1: 8.4, z0: 14.5, z1: 15.1, h: 0.06 }, ISLAND,
+];
+/** Bak tanaman di luar tembok depan. */
+export const PLANTERS: Bed[] = [{ x0: -24, x1: -21.3, z0: 20.25, z1: 21.5, h: 0.25 }, { x0: -15.8, x1: -14.3, z0: 20.25, z1: 21.5, h: 0.25 }, { x0: -7.7, x1: 7.7, z0: 20.25, z1: 21.5, h: 0.25 }, { x0: 14.3, x1: 20.9, z0: 20.25, z1: 21.5, h: 0.25 }];
+/** Pos ronda, parkir motor, dan parkir mobil. */
+export const POS = { x: -18.5, z: 17.6 };
+export const BIKES = { x: -3.2, z0: -0.9, step: 1.4, n: 8 };
+export const CARS = { x: 16.4, z0: -13.1, step: 3, n: 7 };
+/** Tiang bendera di taman depan, tepat di sumbu papan nama dan jauh dari pohon serta kabel. */
+export const FLAG = { x: 0, z: 18.75 };
+export const WARUNG_X = 30, GORENGAN_X = 36.5;
 export const STREET = { z0: 24, z1: 33 };
-/** Selokan terbuka di kaki tembok depan. Di gerbang, warung, dan tiap beberapa meter ada pelat penutup. */
+/** Selokan terbuka di tepi trotoar. Di gerbang, pos ronda, warung, dan tiap beberapa meter ada pelat penutup. */
 export const DRAIN = { z0: 20.36, z1: 20.78, y: -0.09 };
-export const drainCovered = (x: number) => Math.abs(x + 7.6) < 2.9 || (x > -19 && x < -12.6) || (x > 1.4 && x < 5) || ((x % 7) + 7) % 7 < 1.1;
+const driveway = (x: number) => Math.min(Math.abs(x - IN_X), Math.abs(x - OUT_X)) < LANE + 0.2;
+export const drainCovered = (x: number) => (x > LOT.x0 && x < LOT.x1 + 0.2) || Math.abs(x - WARUNG_X) < 3.2 || Math.abs(x - GORENGAN_X) < 1.8 || ((x % 7) + 7) % 7 < 1.1;
 /** Tinggi tanah yang diinjak, sama dengan geometri di kampung.ts supaya kaki tidak tenggelam atau melayang. */
 export function height(z: number, x = 99): number {
-  if (z > 24.03 && z < 32.97) return Math.abs(x + 7.6) < 1.7 && ((z - 24.3) % 1.1 + 1.1) % 1.1 < 0.6 ? -0.048 : -0.06;
-  if (Math.abs(z - 23.9) < 0.125 || Math.abs(z - 33.1) < 0.125) return 0.05;
+  if (z > 24.03 && z < 32.97) return Math.abs(x - ZEBRA_X) < 1.7 && ((z - 24.3) % 1.1 + 1.1) % 1.1 < 0.6 ? -0.048 : -0.06;
+  if (Math.abs(z - 23.9) < 0.125 || Math.abs(z - 33.1) < 0.125) return z < 30 && driveway(x) ? 0.01 : 0.05;
   if (z > 20.3) return z > DRAIN.z0 && z < DRAIN.z1 && Math.abs(x) < 60 ? (drainCovered(x) ? 0.045 : DRAIN.y) : 0.02;
   if (terraces.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1)) return 0.14;
-  if (Math.abs(x) < 20 && PLOTS.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2)) return 0.05;
-  if (Math.abs(x - 1) < 5.3 && Math.abs(z + 2.5) < 6.75) return 0.03;
-  return Math.abs(x - 1) < 4.5 && Math.abs(z - 8.4) < 2.3 ? 0.025 : Math.abs(x + 7.6) < 2.5 || Math.abs(x - 8) < 1.3 ? 0.02 : 0;
+  if (PLOTS.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2)) return 0.05;
+  return BEDS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)?.h ?? 0;
 }
 export const HOME = { x: -7.5, z: 35.4 };
-export const START = { x: -6.4, z: 13.4 };
-export const GATE_X = -7.6;
-export const BOUNDS = { x0: -39, x1: 39, z0: -19.6, z1: 36.2 };
+export const START = { x: -7.2, z: 14.4 };
+export const BOUNDS = { x0: -39, x1: 39, z0: -28.2, z1: 36.2 };

@@ -2,7 +2,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TILE_SIZE, enhance, type Layer } from './materials';
 
-export interface Collider { /** Dasar benda yang menggantung, hanya menghalangi kamera. */ y0?: number; x0: number; x1: number; z0: number; z1: number; h: number }
+export interface Collider { /** Benda pendek atau kecil: menahan badan, tapi kamera dan klik boleh melewatinya. */ body?: boolean; /** Dasar benda yang menggantung, hanya menghalangi kamera. */ y0?: number; x0: number; x1: number; z0: number; z1: number; h: number }
+
+/** Benda yang hanya menahan badan. x dan z titik tengahnya. */
+export const guard = (x: number, z: number, w: number, d: number, h = 1): Collider => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h, body: true });
+/** Orang yang sedang berdiri atau berjalan. */
+export const person = (x: number, z: number) => guard(x, z, 0.24, 0.24, 1.7);
+/** Tukar sekelompok benda di daftar tabrakan, misalnya saat barangnya muncul atau hilang. */
+export function swap(list: Collider[], was: Collider[], now: Collider[]) {
+  for (const c of was) { const i = list.indexOf(c); if (i >= 0) list.splice(i, 1); }
+  list.push(...now);
+  return now;
+}
 
 const tint = new THREE.Color();
 export function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
@@ -52,6 +63,8 @@ export class Builder {
     this.colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: y + h });
     return this.box(x, y, z, w, h, d, color);
   }
+  /** Tandai benda yang sudah digambar supaya tidak bisa ditembus. */
+  guard(x: number, z: number, w: number, d: number, h?: number) { this.colliders.push(guard(x, z, w, d, h)); return this; }
   add(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation) {
     this.push(paint(geo, color));
     return this;

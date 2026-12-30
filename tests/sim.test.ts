@@ -3,8 +3,9 @@ import { askingPrice, escapeChance, fairMonthly, isFull, leaseTotal, surcharge }
 import * as sim from '../src/sim/sim';
 import * as talkWith from '../src/sim/interview';
 import { LOCATIONS, buyBlocker, locationIds, terms, type PayWay } from '../src/sim/expansion';
-import { DESIGNS, PLOT_INFO, activeBuild, buildCost, designIds, doorCount } from '../src/sim/build';
+import { DESIGNS, OLD_ROW, PLOT_INFO, TOP_TIER, activeBuild, buildCost, buildDays, buildOn, designIds, doorCount, upgradeCost, upgradesOf } from '../src/sim/build';
 import { budgetOf } from '../src/sim/offer';
+import * as kontrakin from '../src/sim/kontrakin';
 import type { Applicant, GameState, QuestionId } from '../src/sim/types';
 
 describe('rumus sewa sesuai tabel dokumen', () => {
@@ -170,6 +171,9 @@ export function playBot(seed: number, months: number, extra?: (s: GameState) => 
       if (d.dirty) sim.cleanDoor(s, d.id);
       sim.repairDoor(s, d.id);
       sim.acceptRenewal(s, d.id);
+      // Pasang iklan, balas pesan, dan sepakati waktu survei yang pertama ditawarkan.
+      kontrakin.postAd(s, d.id); kontrakin.tick(s);
+      for (const c of s.chats.filter((x) => x.doorId === d.id)) for (let i = 0; i < 4 && kontrakin.needsReply(c); i++) kontrakin.reply(s, c.id, kontrakin.replies(s, c)[0].id);
       const a = s.applicants.find((x) => x.doorId === d.id);
       if (a) screen(s, a);
       if (d.lease?.arrears && !d.lease.arrears.plan && s.day % 5 === 0) {
@@ -319,15 +323,49 @@ describe('membangun di lahan sendiri', () => {
     // Dimulai sore hari, jadi selesai di sore hari terakhir.
     expect(sim.tickBuild(s, s.day + 15.6 / 24)?.kind).toBe('selesai');
     expect(kinds).toEqual(['info', 'info', 'info']);
-    expect(s.doors.map((d) => d.name)).toEqual(['K-01', 'K-02', 'K-03', 'K-04', 'K-05']);
+    expect(s.doors.map((d) => d.name)).toEqual(['A-01', 'A-02', 'A-03', 'A-04', 'A-05']);
     expect(activeBuild(s)).toBeUndefined();
+  });
+  it('Isi semua kamar memberi penyewa ke setiap kamar kosong dan sewanya masuk kas', () => {
+    const s = sim.newGame(3); s.cash = 1e9;
+    PLOT_INFO.forEach((_, p) => { sim.startBuild(s, p, 'petak'); sim.finishBuild(s); });
+    s.doors[1].dirty = true; s.doors[2].damage = { name: 'Atap bocor', cost: 1, since: 1 };
+    sim.addApplicant(s, s.doors[0]);
+    const cash = s.cash;
+    expect(sim.fillRooms(s)?.kind).toBe('bayar');
+    expect(s.doors.every((d) => d.lease && !d.damage && !d.dirty)).toBe(true);
+    expect(new Set(s.doors.map((d) => d.lease!.tenant.name)).size).toBe(16);
+    expect(s.applicants.length).toBe(0);
+    expect(s.cash - cash).toBe(s.ledger.rent);
+    expect(sim.fillRooms(s)).toBeNull();
+    for (let i = 0; i < 40; i++) sim.advanceDay(s);
+    expect(s.doors.filter((d) => d.lease).length).toBeGreaterThanOrEqual(15);
+  });
+  it('Goodhand membangun semua lahan gratis, termasuk yang sedang dikerjakan', () => {
+    const s = sim.newGame(3); s.cash = 1e8;
+    sim.startBuild(s, 2, 'modern');
+    const cash = s.cash;
+    expect(sim.buildAll(s)?.kind).toBe('selesai');
+    expect(s.doors.length).toBe(16); expect(s.cash).toBe(cash);
+    expect(s.builds.every((b) => b.done)).toBe(true); expect(s.builds.find((b) => b.plot === 2)!.design).toBe('modern');
+    expect(sim.buildAll(s)).toBeNull();
+    sim.giveCash(s, 1e9); expect(s.cash).toBe(cash + 1e9);
+  });
+  it('Goodhand menyelesaikan proyek saat itu juga, tanpa biaya tambahan', () => {
+    const s = sim.newGame(3); s.cash = 1e8;
+    expect(sim.finishBuild(s)).toBeNull();
+    sim.startBuild(s, 3, 'susun');
+    const cash = s.cash, day = s.day;
+    expect(sim.finishBuild(s)?.kind).toBe('selesai');
+    expect([s.cash, s.day, activeBuild(s), s.doors.length]).toEqual([cash, day, undefined, 7]);
+    expect(sim.startBuild(s, 4, 'petak')).not.toBeNull();
   });
   it('semua lahan dan desain: id dan nama pintu unik, luas sama', () => {
     for (const id of designIds) {
       const s = sim.newGame(4); s.cash = 1e10; s.reputation = 90;
       for (const l of locationIds) sim.buyLocation(s, l, 'lunas');
       let n = 26;
-      PLOT_INFO.forEach((_, p) => { sim.startBuild(s, p, id); for (let i = 0; i < 16; i++) sim.advanceDay(s); n += doorCount(p, id); });
+      PLOT_INFO.forEach((_, p) => { if (buildOn(s, p)) return; expect(sim.startBuild(s, p, id)).not.toBeNull(); for (let i = 0; i < 20; i++) sim.advanceDay(s); n += doorCount(p, id); });
       expect(s.doors.length).toBe(n);
       expect(new Set(s.doors.map((d) => d.id)).size).toBe(n);
       expect(new Set(s.doors.map((d) => d.name)).size).toBe(n);
@@ -335,8 +373,65 @@ describe('membangun di lahan sendiri', () => {
       expect(s.applicants.filter((a) => sim.getDoor(s, a.doorId).loc === 'melati').length).toBeLessThanOrEqual(6);
     }
   }, 20000);
+  it('naik tingkat: penyewa tetap tinggal, fasilitas dan pintu bertambah, sampai tingkat teratas', () => {
+    const s = sim.newGame(8); s.cash = 1e9;
+    sim.fillRooms(s);
+    const b = buildOn(s, OLD_ROW)!, tenants = s.doors.map((d) => d.lease!.tenant.name), monthly = s.doors.map((d) => d.lease!.monthly);
+    s.doors[0].facilities.push('kulkas');
+    expect(upgradesOf(b)).toEqual(['modern', 'susun', 'griya']);
+    expect(upgradeCost(b, 'modern')).toBe(3 * 8e6 - 3 * 4e6 / 2);
+    expect(sim.startUpgrade(s, OLD_ROW, 'petak')).toBeNull();
+    const cash = s.cash;
+    expect(sim.startUpgrade(s, OLD_ROW, 'modern')).not.toBeNull();
+    expect(cash - s.cash).toBe(18e6); expect(activeBuild(s)).toBe(b);
+    // Selama dikerjakan tidak ada proyek lain, dan pintunya tetap ada.
+    expect(sim.startUpgrade(s, OLD_ROW, 'griya')).toBeNull(); expect(sim.startBuild(s, 0, 'petak')).toBeNull();
+    for (let i = 0; i <= buildDays(b); i++) sim.advanceDay(s);
+    expect(b).toMatchObject({ design: 'modern', done: true, doors: [1, 2, 3] }); expect(b.from).toBeUndefined();
+    expect(s.doors.map((d) => d.lease!.tenant.name)).toEqual(tenants); expect(s.doors.map((d) => d.lease!.monthly)).toEqual(monthly);
+    expect(s.doors[0].facilities).toEqual(['kulkas', 'kamar_mandi', 'dapur', 'keramik']);
+    sim.startUpgrade(s, OLD_ROW, 'griya'); sim.finishBuild(s);
+    expect(s.doors.map((d) => d.name)).toEqual(['A-01', 'A-02', 'A-03', 'A-11', 'A-12', 'A-13']);
+    expect(new Set(s.doors.map((d) => d.id)).size).toBe(6);
+    expect(DESIGNS[b.design].tier).toBe(TOP_TIER); expect(upgradesOf(b)).toEqual([]);
+    for (const id of designIds) expect(sim.startUpgrade(s, OLD_ROW, id)).toBeNull();
+  });
+  it('Goodhand menaikkan semua bangunan ke tingkat teratas, id dan nama pintu tetap unik', () => {
+    const s = sim.newGame(8); sim.buildAll(s); sim.buildAll(s, 'susun');
+    const cash = s.cash;
+    expect(sim.upgradeAll(s)?.kind).toBe('selesai');
+    expect(s.doors.length).toBe(32); expect(s.cash).toBe(cash);
+    expect(new Set(s.doors.map((d) => d.id)).size).toBe(32); expect(new Set(s.doors.map((d) => d.name)).size).toBe(32);
+    expect(sim.upgradeAll(s)).toBeNull();
+  });
+  it('naik ke tingkat berapa pun selalu balik modal kurang dari dua tahun', () => {
+    for (const from of designIds) for (const to of designIds) {
+      if (DESIGNS[to].tier <= DESIGNS[from].tier) continue;
+      const b = { plot: 0, design: from, start: 0, phase: 0, done: true, doors: [] }, rent = (list: string[], n: number) => n * fairMonthly(20, [...new Set(list)] as never);
+      const gain = rent([...DESIGNS[from].facilities, ...DESIGNS[to].facilities], 2 * DESIGNS[from].floors) + rent(DESIGNS[to].facilities, 2 * (DESIGNS[to].floors - DESIGNS[from].floors)) - rent(DESIGNS[from].facilities, 2 * DESIGNS[from].floors);
+      console.log(from, 'ke', to, (upgradeCost(b, to) / gain).toFixed(1), 'bulan');
+      expect(upgradeCost(b, to) / gain).toBeLessThan(24);
+    }
+  });
+  it('tingkat teratas terjangkau: bangun petak dulu, lalu naikkan satu per satu', () => {
+    const when: number[] = []; let broke = 0, end = 0;
+    for (let r = 0; r < 30; r++) {
+      let at = 0;
+      const x = playBot(r * 7907, 24, (s) => {
+        const p = PLOT_INFO.findIndex((_, i) => !buildOn(s, i));
+        if (p >= 0) { if (s.cash > buildCost(p, 'petak') + 2e6) sim.startBuild(s, p, 'petak'); return; }
+        const b = s.builds.find((k) => k.done && upgradesOf(k).length);
+        if (b && s.cash > upgradeCost(b, 'griya') + 2e6 && sim.startUpgrade(s, b.plot, 'griya')) at ||= sim.monthOf(s.day);
+      });
+      when.push(at || 25); end += x.cash; if (x.min < 0) broke++;
+    }
+    when.sort((a, b) => a - b);
+    console.log('griya pertama lewat naik tingkat: bulan', when[15], 'paling lambat', when.at(-1), 'kas akhir', Math.round(end / 30 / 1e5) / 10, 'jt, pernah minus', broke);
+    expect(when[15]).toBeLessThan(18);
+  }, 60000);
   it('pemain rajin mampu membangun, dan modalnya kembali', () => {
-    for (const id of designIds) {
+    // Griya Premium tujuan akhir, bukan bangunan pertama. Jalurnya diuji di atas.
+    for (const id of designIds.filter((d) => d !== 'griya')) {
       let first = 0, broke = 0, end = 0, base = 0;
       const runs = 40;
       for (let r = 0; r < runs; r++) {

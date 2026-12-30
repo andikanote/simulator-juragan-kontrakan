@@ -3,6 +3,7 @@ import type { DesignId, Door, FacilityId } from '../sim/types';
 import { Builder, parkedBikeProps } from './build';
 import { finished } from './buildings';
 import { windowOf } from './doors';
+import { twoFloors } from './layout';
 import type { Layer } from './materials';
 
 // Gambar untuk toko dan pilihan desain, dibuat dari model 3D yang sama dengan di dunia.
@@ -107,10 +108,10 @@ export function roomPhoto(r: THREE.WebGLRenderer, door: Door): string {
 
 /** Bangunan jadi, lengkap dengan pintu dan jendela. */
 export function designPhoto(r: THREE.WebGLRenderer, mats: Record<Layer, THREE.Material>, id: DesignId, rooms: number): string {
-  const g = finished(mats, id, rooms), [wx, ww] = windowOf(id), look = { petak: ['#3f6b57', '#f1ead9'], modern: ['#8a5a35', '#262a30'], susun: ['#2b5a86', '#f4f2ec'] }[id];
+  const g = finished(mats, id, rooms), [wx, ww] = windowOf(id), look = { lama: ['#7a4326', '#5f3a22'], petak: ['#3f6b57', '#f1ead9'], modern: ['#8a5a35', '#262a30'], susun: ['#2b5a86', '#f4f2ec'], griya: ['#5a3620', '#2a2c2f'] }[id];
   g.add(mesh((b) => {
     b.box(0, -0.08, -1.6, rooms * 4 + 1.6, 0.1, 9.2, '#b79a70').box(0, 0, 0.98, rooms * 4, 0.14, 1.9, '#cbb9a3');
-    for (let f = 0; f < (id === 'susun' ? 2 : 1); f++) for (let i = 0; i < rooms; i++) { const x = (i - (rooms - 1) / 2) * 4, y = f * 3.06; b.box(x, y + 0.14, 0.05, 1.1, 2.18, 0.08, look[1]).box(x, y + 0.14, 0.08, 0.93, 2.08, 0.08, look[0]).box(x + wx, y + 0.95, 0.05, ww, 1.05, 0.08, look[1]).box(x + wx, y + 1.05, 0.08, ww - 0.18, 0.85, 0.06, '#ffd48a'); }
+    for (let f = 0; f < (twoFloors(id) ? 2 : 1); f++) for (let i = 0; i < rooms; i++) { const x = (i - (rooms - 1) / 2) * 4, y = f * 3.06; b.box(x, y + 0.14, 0.05, 1.1, 2.18, 0.08, look[1]).box(x, y + 0.14, 0.08, 0.93, 2.08, 0.08, look[0]).box(x + wx, y + 0.95, 0.05, ww, 1.05, 0.08, look[1]).box(x + wx, y + 1.05, 0.08, ww - 0.18, 0.85, 0.06, '#ffd48a'); }
   }));
   return shoot(r, g, new THREE.Vector3(0.62, 0.5, 1), 560, 380, 24, 0.96);
 }

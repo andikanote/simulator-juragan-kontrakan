@@ -30,11 +30,11 @@ export function weigh(s: GameState, a: Applicant, door: Door, furnished: boolean
 export const interest = (f: Factor[]) => clamp(0.92 + f.reduce((n, x) => n + x.weight, 0), 0.03, 0.97);
 
 const LEAVE: Record<string, string> = {
-  Harga: 'Maaf, Pak. Harganya belum masuk di kantong saya. Saya cari yang lain dulu.',
-  'Isi kamar': 'Maaf, Pak. Saya belum punya perabot, jadi berat kalau harus beli semua sendiri.',
-  Fasilitas: 'Kamarnya enak, Pak, tapi fasilitasnya belum sesuai. Saya pikir-pikir dulu ya.',
-  Obrolan: 'Terima kasih, Pak, tapi sepertinya saya kurang cocok di sini.',
-  'Nama Bapak': 'Saya tanya-tanya warga dulu ya, Pak. Nanti saya kabari.',
+  Harga: 'Maaf, {juragan}. Harganya belum masuk di kantong saya. Saya cari yang lain dulu.',
+  'Isi kamar': 'Maaf, {juragan}. Saya belum punya perabot, jadi berat kalau harus beli semua sendiri.',
+  Fasilitas: 'Kamarnya enak, {juragan}, tapi fasilitasnya belum sesuai. Saya pikir-pikir dulu ya.',
+  Obrolan: 'Terima kasih, {juragan}, tapi sepertinya saya kurang cocok di sini.',
+  'Nama Bapak': 'Saya tanya-tanya warga dulu ya, {juragan}. Nanti saya kabari.',
 };
 
 /** Pak Juned menawarkan, `roll` 0-1 adalah nasib. Calon bisa setuju, menawar balik sekali, atau menolak. */
@@ -46,7 +46,7 @@ export function answerOffer(s: GameState, a: Applicant, door: Door, furnished: b
   a.deal = null; a.countered = false;
   if (roll < chance) {
     a.deal = { monthly: price, furnished };
-    a.lines.push({ who: 'tenant', text: furnished ? 'Setuju, Pak. Enak, tinggal bawa baju saja.' : t.own ? 'Setuju, Pak. Nanti kasur sama lemari saya angkut ke sini.' : 'Setuju, Pak. Perabotnya saya cicil pelan-pelan.' });
+    a.lines.push({ who: 'tenant', text: furnished ? 'Setuju, {juragan}. Enak, tinggal bawa baju saja.' : t.own ? 'Setuju, {juragan}. Nanti kasur sama lemari saya angkut ke sini.' : 'Setuju, {juragan}. Perabotnya saya cicil pelan-pelan.' });
     return 'setuju';
   }
   const worst = factors.reduce((x, y) => (y.weight < x.weight ? y : x));
@@ -55,13 +55,13 @@ export function answerOffer(s: GameState, a: Applicant, door: Door, furnished: b
   const bid = Math.floor((Math.min(askingPrice(door, pack), budgetOf(t, door, pack)) * cut) / 5000) * 5000;
   if (!again && roll < chance + (1 - chance) * 0.65 && bid > askingPrice(door, pack) * 0.75) {
     a.deal = { monthly: roundPrice(bid), furnished: pack }; a.countered = true;
-    a.lines.push({ who: 'tenant', text: furnished && t.own ? `Perabot saya sudah ada, Pak. Kosongan saja ${rupiah(bid)}, boleh?`
-      : worst.label === 'Isi kamar' ? (furnishable(door) ? `Saya belum punya perabot, Pak. Ada yang sekalian isinya? Kalau kosongan, saya sanggup ${rupiah(bid)}.` : `Saya harus beli kasur sendiri, Pak. Kalau ${rupiah(bid)} saya ambil.`)
-        : `Kalau ${rupiah(bid)} saya ambil sekarang, Pak. Boleh?` });
+    a.lines.push({ who: 'tenant', text: furnished && t.own ? `Perabot saya sudah ada, {juragan}. Kosongan saja ${rupiah(bid)}, boleh?`
+      : worst.label === 'Isi kamar' ? (furnishable(door) ? `Saya belum punya perabot, {juragan}. Ada yang sekalian isinya? Kalau kosongan, saya sanggup ${rupiah(bid)}.` : `Saya harus beli kasur sendiri, {juragan}. Kalau ${rupiah(bid)} saya ambil.`)
+        : `Kalau ${rupiah(bid)} saya ambil sekarang, {juragan}. Boleh?` });
     return 'nawar';
   }
   a.refused = worst.label;
-  a.lines.push({ who: 'tenant', text: was ? 'Kalau begitu belum jodoh, Pak. Terima kasih waktunya.' : worst.label === 'Isi kamar' && t.own ? 'Saya sudah punya perabot, Pak. Sayang kalau bayar lebih. Saya cari yang lain ya.' : LEAVE[worst.label] });
+  a.lines.push({ who: 'tenant', text: was ? 'Kalau begitu belum jodoh, {juragan}. Terima kasih waktunya.' : worst.label === 'Isi kamar' && t.own ? 'Saya sudah punya perabot, {juragan}. Sayang kalau bayar lebih. Saya cari yang lain ya.' : LEAVE[worst.label] });
   return 'tolak';
 }
 const furnishable = (door: Door) => furnitureOf(door).length > 0;

@@ -1,21 +1,23 @@
 import * as THREE from 'three';
 import { DESIGNS, PHASES, PLOT_INFO, activeBuild, phaseAt, progress } from '../sim/build';
 import type { Build, GameState } from '../sim/types';
-import { Builder, sign, type Collider } from './build';
+import { Builder, guard, sign, swap, type Collider } from './build';
 import { construction, finished, solids, toWorld, type Part } from './buildings';
 import { CREW, makeCharacter, plantFeet, type Character, type ClipName } from './character';
 import { hull, wheels } from './crowd';
 import { lampLit } from './doors';
-import { GATE_X, PLOTS, at, doorSpots, height, spotsOn, terraces, type Plot } from './layout';
+import { BACK_Z, IN_X, OUT_X, PLOTS, at, doorSpots, height, spotsOn, terraces, type Plot } from './layout';
 import { enhance, type Layer } from './materials';
 import { pushOut, type Step } from './player';
-import { via } from './visitors';
+import { via } from './nav';
 
 type P = { x: number; z: number };
 type Mats = Record<Layer, THREE.Material>;
 interface Task { side: number; out: number; y?: number; clip: ClipName; time: number; carry?: boolean; turn?: number }
 interface Man { ch: Character; pos: THREE.Vector3; facing: number; speed: number; task: number; wait: number; load: THREE.Object3D; hammer: THREE.Object3D; hoe: THREE.Object3D; stride: number; here: boolean }
-interface Site { build: Build; root: THREE.Group; parts: Part[]; piles: THREE.Group[]; colliders: Collider[]; terrace?: (typeof terraces)[number]; phase: number }
+/** Bangunan digambar ulang kalau desain atau keadaannya berubah. */
+const stateOf = (b: Build) => `${b.design}:${b.from ?? ''}:${b.done}`;
+interface Site { build: Build; key: string; root: THREE.Group; parts: Part[]; piles: THREE.Group[]; colliders: Collider[]; terrace?: (typeof terraces)[number]; phase: number }
 
 const START_WORK = 7, END_WORK = 17;
 const FAR = { x0: 900, x1: 901, z0: 900, z1: 901, h: 0 };
@@ -39,8 +41,10 @@ export class Sites {
   onStep?: Step;
   /** Pintu bertambah atau berkurang. */
   onDoors?: () => void;
+  /** Kendaraan penyewa sedang jalan, jadi truk menunggu giliran masuk. `queued` berarti truknya sudah siap berangkat. */
+  hold = false; queued = false;
   readonly truck: { group: THREE.Group; cargo: THREE.Object3D[]; pos: P; dir: number; speed: number; mode: 'jauh' | 'datang' | 'bongkar' | 'pulang'; way: P[]; phase: number; time: number };
-  private marks: { root: THREE.Group; empty: THREE.Group; glow: THREE.Mesh; board: THREE.Group | null; boardFor: string }[] = [];
+  private marks: { root: THREE.Group; empty: THREE.Group; glow: THREE.Mesh; board: THREE.Group | null; boardFor: string; solid: Collider[]; solidFor: string }[] = [];
   private sites: Site[] = [];
   private crew: Man[] = [];
   private delivered = new Set<string>();
@@ -59,7 +63,7 @@ export class Sites {
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffc469', transparent: true, opacity: 0.38, depthWrite: false }));
       glow.position.set(p.x, 0.09, p.z); glow.visible = false;
       root.add(empty, glow); scene.add(root);
-      this.marks.push({ root, empty, glow, board: null, boardFor: '' });
+      this.marks.push({ root, empty, glow, board: null, boardFor: '', solid: [], solidFor: '-' });
     }
     this.truck = this.makeTruck();
   }
@@ -79,10 +83,10 @@ export class Sites {
   private open(build: Build): Site {
     const p = PLOTS[build.plot], rooms = PLOT_INFO[build.plot].rooms, root = new THREE.Group();
     root.position.set(p.fx, 0, p.fz); root.rotation.y = p.ry;
-    const site: Site = { build, root, parts: [], piles: [], colliders: solids(build.design, rooms, build.done).map((s) => toWorld(p, s)), phase: -1 };
+    const site: Site = { build, key: stateOf(build), root, parts: [], piles: [], colliders: solids(build.from ?? build.design, rooms, build.done || !!build.from).map((s) => toWorld(p, s)), phase: -1 };
     if (build.done) root.add(finished(this.mats, build.design, rooms));
     else {
-      site.parts = construction(this.mats, build.design, rooms);
+      site.parts = construction(this.mats, build.design, rooms, build.from);
       for (const x of site.parts) root.add(x.object);
       site.piles = this.piles(rooms * 4);
       for (const x of site.piles) root.add(x);
@@ -95,7 +99,7 @@ export class Sites {
     this.scene.add(root);
     this.colliders.push(...site.colliders);
     const t = toWorld(p, [0, 0.95, rooms * 4, 1.9, 0]);
-    if (build.done) { site.terrace = t; terraces.push(t); }
+    if (build.done || build.from) { site.terrace = t; terraces.push(t); }
     return site;
   }
   private shut(site: Site) {
@@ -119,13 +123,21 @@ export class Sites {
 
   /** Papan proyek dengan nama desain. */
   private mark(i: number, build: Build | undefined, hover: number) {
-    const m = this.marks[i], want = build && !build.done ? build.design : '';
+    const m = this.marks[i], want = build && !build.done ? build.design : '', renov = !!build?.from;
     m.empty.visible = !build;
     m.glow.visible = hover === i && (!build || !build.done);
+    // Patok dan papan lahan kosong, lalu papan proyek, adukan, dan tumpukan material selama dibangun.
+    const p = PLOTS[i], L = PLOT_INFO[i].rooms * 4, pile = !!build && !build.done && !!this.sites.find((x) => x.build === build)?.piles.some((x) => x.visible), key = !build ? 'kosong' : build.done ? 'jadi' : `bangun${pile}`;
+    if (m.solidFor !== key) {
+      m.solidFor = key;
+      const body = (s: [number, number, number, number, number]) => ({ ...toWorld(p, s), body: true });
+      m.solid = swap(this.colliders, m.solid, !build ? [body([0, 2, 2.7, 0.14, 1.9]), ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => guard(p.x + (sx * p.w) / 2, p.z + (sz * p.d) / 2, 0.35, 0.35, 0.75)))]
+        : build.done ? [] : [body([L / 2 - 1.5, 2.9, 2.7, 0.14, 1.9]), body([-L / 2 + 2.9, 2.35, 1.3, 0.9, 0.3]), ...(pile ? [body([-L / 2 + 1.25, 2.2, 2.2, 1.2, 0.7])] : [])]);
+    }
     if (m.boardFor === want) return;
     if (m.board) m.root.remove(m.board);
     m.boardFor = want;
-    m.board = want ? this.board(PLOTS[i], ['Sedang dibangun', DESIGNS[want].name], '#b8581c', 2.9, PLOT_INFO[i].rooms * 2 - 1.5) : null;
+    m.board = want ? this.board(PLOTS[i], [renov ? 'Sedang direnovasi' : 'Sedang dibangun', DESIGNS[want].name], '#b8581c', 2.9, PLOT_INFO[i].rooms * 2 - 1.5) : null;
     if (m.board) m.root.add(m.board);
   }
 
@@ -134,24 +146,25 @@ export class Sites {
     let changed = false;
     for (const site of [...this.sites]) {
       const b = s.builds.find((x) => x === site.build);
-      if (!b || b.done === site.parts.length > 0) { this.shut(site); changed = true; }
+      if (!b || site.key !== stateOf(b)) { this.shut(site); changed = true; }
     }
     for (const b of s.builds) if (!this.sites.some((x) => x.build === b)) { this.sites.push(this.open(b)); changed = true; }
     if (changed) {
-      doorSpots.length = 3;
-      for (const b of s.builds) if (b.done) doorSpots.push(...spotsOn(b.plot, b.design, PLOT_INFO[b.plot].rooms, b.doors.map((id) => s.doors.find((d) => d.id === id)!)));
+      doorSpots.length = 0;
+      for (const b of s.builds) if (b.done || b.from) doorSpots.push(...spotsOn(b.plot, b.from ?? b.design, PLOT_INFO[b.plot].rooms, b.doors.map((id) => s.doors.find((d) => d.id === id)!)));
       this.onDoors?.();
     }
     PLOTS.forEach((_, i) => this.mark(i, s.builds.find((b) => b.plot === i), hover));
 
     const b = activeBuild(s), site = b && this.sites.find((x) => x.build === b);
-    if (!b || !site) { this.send(false, dt, null, player, now, hour); this.parkTruck(); return changed; }
+    if (!b || !site) { this.queued = false; this.send(false, dt, null, player, now, hour); this.parkTruck(); return changed; }
     const p = progress(b, now), phase = phaseAt(p);
     for (const x of site.parts) { const on = p >= x.from && p < x.to; if (x.object.visible !== on) { x.object.visible = on; changed = true; } }
     // Di hari pertama mereka lembur sebentar, supaya proyek yang dimulai sore langsung kelihatan jalan.
     const work = hour >= START_WORK && hour < (Math.floor(b.start) === s.day ? END_WORK + 2 : END_WORK), key = `${b.plot}:${b.start}:${phase}`;
     if (!lively || !work) { if (!lively) this.parkTruck(); if (this.truck.mode === 'jauh') this.delivered.add(key); }
-    else if (!this.delivered.has(key) && this.truck.mode === 'jauh') { this.delivered.add(key); this.dispatch(b, phase); }
+    this.queued = lively && work && !this.delivered.has(key) && this.truck.mode === 'jauh';
+    if (this.queued && !this.hold) { this.queued = false; this.delivered.add(key); this.dispatch(b, phase); }
     site.piles.forEach((x, i) => { x.visible = i === phase && !(this.truck.phase === i && this.truck.mode === 'datang'); });
     this.send(work, dt, b, player, now, hour, lively);
     if (this.truck.mode !== 'jauh') this.drive(dt, b, player, gap);
@@ -189,19 +202,19 @@ export class Sites {
     // Satu tukang per frame, supaya tidak tersendat.
     if (work && b && plot && this.crew.length < 3) {
       const i = this.crew.length, first = tasks(phaseAt(progress(b, now)), i, PLOT_INFO[b.plot].rooms * 4, DESIGNS[b.design].floors)[0];
-      const gate = { x: GATE_X - 0.8 + i * 0.8, z: 22.8 + i * 0.4 };
+      const gate = { x: IN_X - 0.8 + i * 0.8, z: 22.8 + i * 0.4 };
       this.crew.push(this.make(i, lively && (fresh || hour < START_WORK + 0.4) ? gate : at(plot, first.side, first.out)));
     }
     this.crew.forEach((m, i) => {
       if (!b || !plot || !work) {
         // Pulang lewat gerbang di akhir hari.
-        if (m.here && (!lively && b ? true : this.walk(m, { x: GATE_X, z: 22.8 }, dt, 1.9, false))) m.here = false;
-        if (Math.hypot(m.pos.x - GATE_X, m.pos.z - 22.8) < 1) m.here = false;
+        if (m.here && (!lively && b ? true : this.walk(m, { x: IN_X, z: 22.8 }, dt, 1.9, false))) m.here = false;
+        if (Math.hypot(m.pos.x - IN_X, m.pos.z - 22.8) < 1) m.here = false;
         m.load.visible = m.hammer.visible = m.hoe.visible = false;
         this.pose(m, m.speed > 0.3 ? 'jalan' : 'diam', dt);
         return;
       }
-      if (!m.here) { m.here = true; m.task = 0; m.wait = 0; const q = lively ? { x: GATE_X - 0.8 + i * 0.8, z: 22.8 } : at(plot, 0, 1); m.pos.set(q.x, 0, q.z); }
+      if (!m.here) { m.here = true; m.task = 0; m.wait = 0; const q = lively ? { x: IN_X - 0.8 + i * 0.8, z: 22.8 } : at(plot, 0, 1); m.pos.set(q.x, 0, q.z); }
       const list = tasks(phaseAt(progress(b, now)), i, PLOT_INFO[b.plot].rooms * 4, DESIGNS[b.design].floors), t = list[m.task % list.length];
       const goal = { ...at(plot, t.side, t.out), y: t.y }, near = Math.abs(m.pos.x - plot.x) < plot.w / 2 + 1.2 && Math.abs(m.pos.z - plot.z) < plot.d / 2 + 1.2;
       m.load.visible = !!t.carry; m.hammer.visible = false; m.hoe.visible = false;
@@ -272,7 +285,7 @@ export class Sites {
     const t = this.truck;
     this.driver ??= this.make(3, { x: 0, z: 0 });
     const road = PLOTS[b.plot].road.map(([x, z]) => ({ x, z }));
-    Object.assign(t, { mode: 'datang', phase, time: 0, speed: 6, dir: 0, pos: { x: -62, z: 25.15 }, way: [{ x: -10.6, z: 25.15 }, { x: -8.7, z: 22.4 }, { x: -8.5, z: 17 }, ...road] });
+    Object.assign(t, { mode: 'datang', phase, time: 0, speed: 6, dir: 0, pos: { x: -62, z: 25.15 }, way: [{ x: IN_X - 1.7, z: 25.15 }, { x: IN_X, z: 22.4 }, { x: IN_X, z: 17 }, ...road] });
     this.trips = 0;
     this.onNews?.(`Truk toko bangunan di jalan, membawa ${PHASES[phase].load.toLowerCase()}.`);
   }
@@ -296,10 +309,10 @@ export class Sites {
       }
     } else {
       // Tiga kali bolak-balik memanggul barang dari bak truk ke tumpukan.
-      const pile = at(plot, -PLOT_INFO[b.plot].rooms * 2 + 0.9, 3), back = { x: t.pos.x - Math.cos(t.dir) * 2.5, z: t.pos.z + Math.sin(t.dir) * 2.5 }, full = d.task % 2 === 1;
+      const pile = at(plot, -PLOT_INFO[b.plot].rooms * 2 + 0.9, 3.35), back = { x: t.pos.x - Math.cos(t.dir) * 2.5, z: t.pos.z + Math.sin(t.dir) * 2.5 }, full = d.task % 2 === 1;
       d.here = true; d.load.visible = full;
       if (d.wait > 0) { d.wait -= dt; this.pose(d, 'kerja', dt); if (d.wait <= 0) d.task++; }
-      else if (this.walk(d, full ? pile : back, dt, full ? 1.3 : 1.8, true)) { d.wait = 1.3; if (full && ++this.trips >= 3) this.goHome(); }
+      else if (this.walk(d, full ? pile : back, dt, full ? 1.3 : 1.8, false)) { d.wait = 1.3; if (full && ++this.trips >= 3) this.goHome(); }
       else this.pose(d, full ? 'angkut' : 'jalan', dt);
     }
     t.group.visible = true;
@@ -317,7 +330,7 @@ export class Sites {
   private goHome() {
     const t = this.truck;
     t.mode = 'pulang'; t.time = 0;
-    const b = this.sites.find((x) => x.parts.length)!.build, back = PLOTS[b.plot].road.slice(0, -1).reverse().map(([x, z]) => ({ x, z }));
-    t.way = [...back, { x: -6.7, z: 17 }, { x: -6.5, z: 22.4 }, { x: -3.5, z: 25.15 }, { x: 62, z: 25.15 }];
+    // Maju terus mengikuti jalur satu arah: memutar di belakang lalu keluar di kanan.
+    t.way = [{ x: IN_X, z: BACK_Z + 4.2 }, { x: IN_X + 4.2, z: BACK_Z }, { x: OUT_X - 2.2, z: BACK_Z }, { x: OUT_X, z: BACK_Z + 2.4 }, { x: OUT_X, z: 17 }, { x: OUT_X, z: 22.4 }, { x: OUT_X + 3, z: 25.15 }, { x: 62, z: 25.15 }];
   }
 }

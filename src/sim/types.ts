@@ -73,6 +73,28 @@ export interface Applicant {
   docs: DocId[];
   confronted: ClaimId[];
   lines: { who: 'tenant' | 'juned' | 'note'; text: string }[];
+  /** Hari dan jam saat dia berhenti menunggu {juragan} dan pulang. */
+  waitUntil?: number;
+  /** Janjian lewat Kontrak.in. */
+  app?: boolean;
+}
+
+/** Obrolan di Kontrak.in. Semua waktu berupa hari ditambah bagian hari. */
+export interface Chat {
+  id: number; doorId: number; tenant: Tenant; tenor: number;
+  /** Waktu pesan terakhir, atau waktu pesan pertama akan masuk. */
+  at: number;
+  /** Pesannya sudah masuk ke handphone. */
+  seen: boolean; unread: boolean; nudged: boolean;
+  step: 'tanya' | 'jadwal' | 'janji' | 'selesai';
+  topic: 'harga' | 'isi' | 'survei';
+  prefer: 'pagi' | 'sore';
+  /** Waktu survei yang dia minta sendiri. */
+  wish: number | null;
+  /** Sudah pernah menawar waktu. */
+  picky: boolean;
+  visit: number | null; applicantId: number | null;
+  lines: { who: 'tenant' | 'juned'; text: string; at: number }[];
 }
 
 export interface Arrears {
@@ -114,20 +136,24 @@ export interface Door {
   damage: { name: string; cost: number; since: number } | null;
   dirty: boolean;
   lostToPrice: number;
+  /** Waktu iklannya dipasang di Kontrak.in, kosong kalau tidak diiklankan. */
+  ad?: number;
 }
 
 /** Bangunan baru di lahan ekspansi Kampung Melati. */
-export interface Build { plot: number; design: DesignId; start: number; phase: number; done: boolean; doors: number[] }
+export interface Build { plot: number; design: DesignId; start: number; phase: number; done: boolean; doors: number[]; /** Desain sebelumnya, hanya selama direnovasi. Penyewanya tetap tinggal. */ from?: DesignId }
 
 export interface Ledger { rent: number; upkeep: number; repairs: number; facilities: number; property: number; other: number }
 export interface MonthReport extends Ledger { month: number; cash: number; lost: number }
 
 export type EventKind =
-  | 'jatuh_tempo' | 'calon' | 'kerusakan' | 'kabur' | 'bayar' | 'pindah' | 'cicilan_macet' | 'ribut' | 'beli' | 'selesai' | 'bulan' | 'info';
+  | 'jatuh_tempo' | 'calon' | 'kerusakan' | 'kabur' | 'bayar' | 'pindah' | 'cicilan_macet' | 'ribut' | 'beli' | 'selesai' | 'bulan' | 'info' | 'pesan' | 'pulang';
 export interface GameEvent { day: number; kind: EventKind; text: string; doorId?: number }
 
 export interface GameState {
   version: 1;
+  /** Nama yang diketik pemain, kosong hanya sebelum permainan dimulai. */
+  owner: string;
   rng: number;
   nextId: number;
   day: number;
@@ -136,6 +162,7 @@ export interface GameState {
   reputation: number;
   doors: Door[];
   applicants: Applicant[];
+  chats: Chat[];
   builds: Build[];
   ledger: Ledger;
   reports: MonthReport[];

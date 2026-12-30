@@ -18,7 +18,7 @@
   "maxLocalApplicants": 6,
   "fullSet": ["kasur", "lemari", "meja", "kipas", "kompor"],
   "fullSetBonus": 100000,
-  "clockSpeed": { "normal": 1, "sedang": 30, "cepat": 360 },
+  "clockSpeed": { "x1": 144, "x2": 288, "x4": 576 },
   "waitSecondsPerHour": 1,
   "secondsPerDayFast": 5
 }

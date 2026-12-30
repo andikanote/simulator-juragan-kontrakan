@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, bike, boxGeo, paint } from './build';
-import { GATE_X, STREET, at, doorSpots } from './layout';
+import { Builder, bike, boxGeo, guard, paint, person, type Collider } from './build';
+import { GORENGAN_X, POS, STREET, WARUNG_X, ZEBRA_X } from './layout';
+import { Greetings, type Talker } from './greet';
 import { Cats, People, type Act, type Body, type Person, type Prop } from './people';
 import type { Splash } from './splash';
 import { LAMP_2700K, U, enhance } from './materials';
@@ -11,7 +12,9 @@ export const NEAR = 72, FAR = 80, VEHICLES = 20;
 const SPAN = 92;
 
 type Loop = 'wrap' | 'pingpong' | 'ring' | 'stand' | 'sit' | 'once';
-interface Walker { path: [number, number][]; loop: Loop; seg: number; t: number; dir: 1 | -1; speed: number; x: number; z: number; rot: number; /** Bergeser untuk menghindar. */ ox: number; oz: number; act: Act; me: Person; hours?: [number, number][]; dry?: boolean; shown: boolean; stride: number; cart?: number; seat?: number; wait: number; pause: boolean }
+/** Titik jalan: x, z, dan tinggi lantai kalau bukan di tanah. */
+export type Step3 = [number, number, number?];
+export interface Walker { /** Penyewa yang sedang berjalan ini, dan apa yang terjadi sesampainya. */ who?: { id: number; name: string }; mood?: 'pergi' | 'pulang'; done?: () => void; lift?: number; /** Sisa waktu melambai. */ greet?: number; path: Step3[]; loop: Loop; seg: number; t: number; dir: 1 | -1; speed: number; x: number; z: number; rot: number; /** Bergeser untuk menghindar. */ ox: number; oz: number; act: Act; me: Person; hours?: [number, number][]; dry?: boolean; shown: boolean; stride: number; cart?: number; seat?: number; wait: number; pause: boolean }
 interface Far { x: number; z: number; v: number; me: Person }
 interface Vehicle { kind: number; slot: number; x: number; z: number; dir: 1 | -1; v: number; max: number; len: number; active: boolean }
 
@@ -26,7 +29,13 @@ export const hull = (pts: [number, number][], width: number, bevel: number, colo
   return paint(g.translate(0, 0, z - width / 2 + bevel), color);
 };
 export const wheels = (x: number, z: number, r: number) => [x, -x].flatMap((a) => [z, -z].flatMap((c) => [wheel(a, c, r), paint(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.24, 8).rotateX(Math.PI / 2).translate(a, r, c), '#a3a9ae')]));
-const carGeo = () => mergeGeometries([
+/** Lampu depan dan belakang: 0 mobil, 1 angkot, 2 motor. */
+export const lampGeo = (kind: number) => {
+  const lens = (front: boolean, zs: number[], x: number, y: number) => zs.map((z) => paint(new THREE.SphereGeometry(0.1, 7, 5).scale(0.4, 0.8, 1).translate(x, y, z), front ? new THREE.Color(LAMP_2700K).lerp(new THREE.Color('#fff'), 0.3) : new THREE.Color('#ff1a0c')));
+  const [f, b, y, z] = [[1.93, -1.95, 0.76, 0.55], [1.87, -1.9, 0.76, 0.6], [0.52, -0.9, 0.92, 0]][kind];
+  return mergeGeometries([...lens(true, z ? [z, -z] : [0], f, y), ...lens(false, z ? [z, -z] : [0], b, y)])!;
+};
+export const carGeo = () => mergeGeometries([
   hull([[-1.9, 0.42], [1.88, 0.42], [1.9, 0.78], [1.72, 0.92], [0.85, 1.02], [-1.72, 1.06], [-1.92, 0.92]], 1.68, 0.09, '#fff'),
   hull([[-1.5, 1.05], [0.78, 1.03], [0.16, 1.56], [-1.16, 1.58]], 1.46, 0.07, '#26323b'), hull([[-1.12, 1.56], [0.14, 1.54], [0.08, 1.64], [-1.05, 1.66]], 1.36, 0.05, '#fff'),
   boxGeo(-0.38, 1.3, 0.76, 0.08, 0.55, 0.04, '#fff'), boxGeo(-0.38, 1.3, -0.76, 0.08, 0.55, 0.04, '#fff'), boxGeo(1.93, 0.52, 0, 0.1, 0.16, 1.5, '#2a2c30'), boxGeo(-1.95, 0.52, 0, 0.1, 0.16, 1.5, '#2a2c30'),
@@ -38,7 +47,7 @@ const angkotGeo = () => mergeGeometries([
   boxGeo(1.3, 1.95, 0, 0.3, 0.2, 0.9, '#f4efe2'), boxGeo(1.88, 0.5, 0, 0.1, 0.18, 1.5, '#2a2c30'), ...wheels(1.15, 0.74, 0.32),
 ])!;
 /** Motor yang sama dengan yang diparkir, diputar supaya menghadap +x. Pengendaranya orang sungguhan dari people.ts. */
-const motorGeo = () => { const b = new Builder(); bike(b, 0, 0, '#ffffff'); return b.mesh(new THREE.Material()).geometry.rotateY(Math.PI / 2); };
+export const motorGeo = () => { const b = new Builder(); bike(b, 0, 0, '#ffffff'); return b.mesh(new THREE.Material()).geometry.rotateY(Math.PI / 2); };
 
 /** Seberapa padat jalan pada jam tertentu, 0-1. */
 export function rush(hour: number): number {
@@ -52,18 +61,69 @@ export class Crowd {
   others: { x: number; z: number }[] = [];
   /** Truk material yang sedang di jalan. Kendaraan lain berhenti di belakangnya. */
   truck: { x: number; z: number } | null = null;
+  /** Kendaraan penyewa yang sedang jalan. Kendaraan di jalan raya berhenti di belakangnya, warga menepi. */
+  traffic: { x: number; z: number; half: number; wide: number; dir: number; v: number }[] = [];
+  /** Titik di dalam badan kendaraan penyewa yang dilebarkan `pad`. */
+  private inCar(x: number, z: number, pad: number) { return this.traffic.find((c) => { const dx = x - c.x, dz = z - c.z, k = Math.cos(c.dir), s = Math.sin(c.dir); return Math.abs(dx * k - dz * s) < c.half + pad && Math.abs(dx * s + dz * k) < c.wide + pad; }); }
+  /** Pengendara motor penyewa yang ikut digambar, dan yang bisa disapa. */
+  extra: Person[] = []; riding: Talker[] = [];
+  readonly greet = new Greetings();
+  private porch: (Walker | null)[] = [null, null, null, null];
+  /** Apakah lajur `z` kosong dari `back` meter sebelum sampai `front` meter sesudah `x`, untuk arus ke timur. */
+  laneClear(z: number, x: number, back: number, front: number) { return !this.vehicles.some((v) => v.active && Math.abs(v.z - z) < 0.9 && v.x > x - back - v.v * 0.8 && v.x < x + front) && !this.traffic.some((v) => Math.abs(v.z - z) < 0.9 && v.x > x - back && v.x < x + front); }
+  /** Penyewa selalu tampil dengan orang yang sama: jalan kaki, naik motor, atau duduk di teras. */
+  private look(r: { name: string; female: boolean }, body?: Body): Person { let n = 5; for (const c of r.name) n = (n * 31 + c.charCodeAt(0)) % 9973; return this.person(n, body ?? (r.female ? (n % 3 ? 'hijab' : 'mbak') : n % 2 ? 'pemuda' : 'bapak')); }
+  rider(r: { name: string; female: boolean }, helmet: THREE.Color): Person { const p = this.look(r, 'pengendara'); p.act = 'naik'; p.head = helmet.clone(); return p; }
+  /** Suruh seorang penyewa berjalan. Null kalau semua sedang dipakai. */
+  send(r: { id: number; name: string; female: boolean }, path: Step3[], out: boolean, done: () => void): Walker | null {
+    const w = this.home.find((x) => !x.shown);
+    if (!w) return null;
+    const [a, b] = path, rot = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    Object.assign(w, { who: { id: r.id, name: r.name }, mood: out ? 'pergi' : 'pulang', done, path, seg: 0, t: 0, dir: 1, shown: true, speed: 1.45, ox: 0, oz: 0, wait: 0, greet: 0, x: a[0], z: a[1], rot, lift: a[2] });
+    const phase = w.me.phase;
+    w.me = this.look(r); Object.assign(w.me, { phase, x: a[0], z: a[1], y: a[2] ?? 0.14, rot });
+    return w;
+  }
+  /** Dudukkan seorang penyewa di bangku terasnya, atau kosongkan tempatnya. */
+  sit(i: number, r: { id: number; name: string; female: boolean } | null, p: { x: number; z: number; rot: number } | null) {
+    this.porch[i] = null;
+    if (!r || !p) return;
+    const w = this.walker(300 + i, { path: [[p.x, p.z]], loop: 'sit', seat: 0.42, act: 'duduk', rot: p.rot });
+    w.me = this.look(r); Object.assign(w.me, { x: p.x, z: p.z, rot: p.rot }); w.who = { id: r.id, name: r.name };
+    this.porch[i] = w;
+  }
+  /** Yang sedang ronda: duduk di pos, dan yang keliling. */
+  watch(hour: number) {
+    const on = hour >= 20 || hour < 4.5, p = (w: Walker) => ({ x: w.me.x, y: w.loop === 'sit' ? w.me.y - 0.35 : w.me.y, z: w.me.z });
+    return { post: on ? this.walkers.slice(46, 50).filter((w) => w.shown).map(p) : [], patrol: on ? this.walkers.slice(NEAR).filter((w) => w.shown).map((w) => ({ ...p(w), rot: w.me.rot })) : [] };
+  }
   /** Jarak ke kendaraan terdekat di depan, untuk truk material. */
-  gapAhead(x: number, z: number, dir: number) { return Math.min(99, ...this.vehicles.filter((v) => v.active && Math.abs(v.z - z) < 1.5 && (v.x - x) * dir > 0).map((v) => Math.abs(v.x - x) - v.len / 2)); }
+  gapAhead(x: number, z: number, dir: number) { return Math.min(99, ...this.vehicles.filter((v) => v.active && Math.abs(v.z - z) < 1.5 && (v.x - x) * dir > 0).map((v) => Math.abs(v.x - x) - v.len / 2), ...this.traffic.filter((v) => Math.abs(v.z - z) < 1.5 && (v.x - x) * dir > 0.1).map((v) => Math.abs(v.x - x) - v.half)); }
+  /** Benda bergerak di sekitar satu titik yang tidak bisa ditembus: warga, gerobak, kendaraan, bola, dan kucing. */
+  solids(at: { x: number; z: number }): Collider[] {
+    const out: Collider[] = [], near = (x: number, z: number, r: number) => Math.abs(x - at.x) < r && Math.abs(z - at.z) < r;
+    for (const w of [...this.walkers, ...this.home, ...this.porch]) if (w?.shown && (w.lift ?? 0) < 1 && near(w.me.x, w.me.z, 4)) {
+      out.push(person(w.me.x, w.me.z));
+      if (w.cart !== undefined) { const c = this.carts[w.cart], s = Math.abs(Math.sin(c.rotation.y)), k = Math.abs(Math.cos(c.rotation.y)); out.push(guard(c.position.x, c.position.z, 0.9 * k + 1.5 * s, 0.9 * s + 1.5 * k, 2)); }
+    }
+    for (const v of this.vehicles) if (v.active && near(v.x, v.z, 6)) out.push(guard(v.x, v.z, v.kind === 2 ? 1.9 : 3.9, v.kind === 2 ? 0.5 : 1.7, 1.6));
+    if (this.ball.visible && near(this.ball.position.x, this.ball.position.z, 3)) out.push(guard(this.ball.position.x, this.ball.position.z, 0.14, 0.14, 0.3));
+    for (const [x, z] of this.cats.spots) if (near(x, z, 3)) out.push(guard(x, z, 0.12, 0.12, 0.4));
+    return out;
+  }
+  /** Orang yang sedang berjalan, untuk palang gerbang. */
+  get walking() { return [...this.walkers, ...this.home].filter((w) => w.shown).map((w) => w.me); }
   private walkers: Walker[] = [];
   private far: Far[] = [];
   private vehicles: Vehicle[] = [];
-  readonly people; private cats; private riders: Person[] = []; private home: Walker[] = []; private wasHome = new Map<number, boolean>();
+  readonly people; private cats; private riders: Person[] = []; private home: Walker[] = [];
   private lights; private carts: THREE.Object3D[] = []; private ball; private kinds;
   private o = new THREE.Object3D();
   private first = true;
   private zero = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  constructor(scene: THREE.Scene, free: (p: { x: number; z: number }) => void) {
+  /** `free` mengeluarkan kucing dari benda padat, `push` untuk orang. */
+  constructor(scene: THREE.Scene, free: (p: { x: number; z: number }) => void, private push: (p: { x: number; z: number }) => void) {
     const cloth = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { tint: true });
     const metal = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true, wet: true });
     const inst = (g: THREE.BufferGeometry, n: number, mat: THREE.Material = cloth) => {
@@ -88,7 +148,8 @@ export class Crowd {
       scene.add(g); this.carts.push(g);
     }
     for (let i = 0; i < NEAR; i++) this.walkers.push(this.makeWalker(i));
-    for (let i = 0; i < 3; i++) { const w = this.walker(i + 200, { path: [[0, 0]], loop: 'once' }); w.shown = false; this.home.push(w); }
+    this.walkers.push(...this.patrol());
+    for (let i = 0; i < 9; i++) { const w = this.walker(i + 200, { path: [[0, 0]], loop: 'once' }); w.shown = false; this.home.push(w); }
     for (let i = 0; i < FAR; i++) {
       const side = i % 2 ? 1 : -1;
       this.far.push({ me: this.person(i * 3 + 7), x: side * (44 + Math.random() * 48), z: i % 4 < 2 ? 21.2 + Math.random() * 1.8 : 33.7 + Math.random() * 2, v: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.4) });
@@ -99,8 +160,7 @@ export class Crowd {
     for (let i = 0; i < 10; i++) { const p = this.person(i * 5 + 3, 'pengendara'); p.act = 'naik'; p.head.set(PAINTS[(i * 3) % 6]); this.riders.push(p); }
     this.kinds = [carGeo(), angkotGeo(), motorGeo()].map((g, k) => inst(g, counts[k], metal));
     // Lampu depan dan belakang, cukup terang untuk memicu bloom dan memantul di aspal basah.
-    const lens = (front: boolean, zs: number[], x: number, y: number) => zs.map((z) => paint(new THREE.SphereGeometry(0.1, 7, 5).scale(0.4, 0.8, 1).translate(x, y, z), front ? new THREE.Color(LAMP_2700K).lerp(new THREE.Color('#fff'), 0.3) : new THREE.Color('#ff1a0c')));
-    this.lights = [[1.93, -1.95, 0.76, 0.55], [1.87, -1.9, 0.76, 0.6], [0.52, -0.9, 0.92, 0]].map(([f, b, y, z], k) => inst(mergeGeometries([...lens(true, z ? [z, -z] : [0], f, y), ...lens(false, z ? [z, -z] : [0], b, y)])!, counts[k], new THREE.MeshBasicMaterial({ vertexColors: true })));
+    this.lights = [0, 1, 2].map((k) => inst(lampGeo(k), counts[k], new THREE.MeshBasicMaterial({ vertexColors: true })));
     counts.forEach((n, kind) => {
       for (let i = 0; i < n; i++) {
         const dir = i % 2 ? 1 : -1;
@@ -118,7 +178,7 @@ export class Crowd {
     const b = body ?? (['bapak', 'hijab', 'pemuda', 'mbak', 'hijab', 'pemuda', 'sarung'] as Body[])[Math.floor(r(1) * 7)];
     return { body: b, act: 'jalan', phase: r(2), x: 0, y: 0, z: 0, rot: 0, scale: (b === 'hijab' || b === 'mbak' ? 0.89 : 0.95) + r(3) * 0.09, shirt: pick(SHIRTS, 4), bottom: b === 'sarung' ? pick(['#5a4436', '#3d4c5c', '#5c3f4a', '#3f5444'], 5) : pick(TROUSERS, 5), head: pick(SCARVES, 6), tone: 0.78 + r(7) * 0.5, propColor: pick(SHIRTS, 8), visible: true };
   }
-  private walker(i: number, o: Partial<Walker> & { path: [number, number][]; loop: Loop; body?: Body; scale?: number; prop?: Prop }): Walker {
+  private walker(i: number, o: Partial<Walker> & { path: Step3[]; loop: Loop; body?: Body; scale?: number; prop?: Prop }): Walker {
     const me = this.person(i, o.body);
     if (o.scale) me.scale = o.scale;
     me.prop = o.prop;
@@ -127,40 +187,33 @@ export class Crowd {
   /** Siapa melakukan apa. Jam kegiatan dalam pasangan mulai dan selesai. */
   private makeWalker(i: number): Walker {
     const W = this.walker.bind(this, i);
-    if (i < 22) { const z = i % 2 ? 22.4 + Math.random() * 0.9 : 33.7 + Math.random() * 1.6; return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap', ...(i % 5 === 2 ? { act: 'bawa', prop: 'belanja' } : {}) }); }
-    if (i < 24) return W({ path: [[-8.4, 34.6], [-8.4, 22.6], [-8.4, 10], [-6.2, -9.5], [7.6, -11.5], [8, 11]], loop: 'pingpong', pause: true });
-    if (i < 29) return W({ path: [[-6 - (i % 3) * 0.8, 17], [-6 - (i % 3) * 0.8, -11], [7.4 + (i % 2), -11.6], [7.4 + (i % 2), 11]], loop: 'pingpong', pause: true });
+    // Jalurnya di antara warung, bangku, dan tiang listrik, supaya tidak ada yang ditembus.
+    if (i < 22) { const z = i % 2 ? 22.7 + Math.random() * 0.34 : 33.7 + Math.random() * 1.25; return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap', ...(i % 5 === 2 ? { act: 'bawa', prop: 'belanja' } : {}) }); }
+    if (i < 24) return W({ path: [[ZEBRA_X, 34.6], [ZEBRA_X, 22.9], [-9.3, 22.6], [-9.3, 10], [-9.3, -20], [0, -22.3]], loop: 'pingpong', pause: true });
+    if (i < 29) return W({ path: [[-8.9 - (i % 3) * 0.3, 16.4], [-8.9 - (i % 3) * 0.3, -20.5], [-0.05 + (i % 2) * 0.15, -22.3], [-0.05 + (i % 2) * 0.15, 15.8]], loop: 'pingpong', pause: true });
     // Anak-anak mengejar bola sepulang sekolah dan sore hari
-    if (i < 34) return W({ t: (i - 29) / 5, dir: 1, speed: 2.3 + (i % 3) * 0.12, scale: 0.6 + (i % 3) * 0.06, body: i % 2 ? 'pemuda' : 'mbak', act: 'lari', path: [[2.6, 0.2], [5.4, 0.2], [6, 4.6], [-3, 4.6], [-3, -1.6], [1.8, -1.6]], loop: 'ring', seg: i - 29, hours: [[8, 11], [15, 18.4]], dry: true });
+    if (i < 34) return W({ t: (i - 29) / 5, dir: 1, speed: 2.3 + (i % 3) * 0.12, scale: 0.6 + (i % 3) * 0.06, body: i % 2 ? 'pemuda' : 'mbak', act: 'lari', path: [[-7.4, -6.2], [-4.6, -5.4], [-2.2, -7], [-2.2, -16.8], [-4.6, -18.2], [-7.4, -16.6]], loop: 'ring', seg: i - 29, hours: [[8, 11], [15, 18.4]], dry: true });
     // Pembeli di warung, dan yang nongkrong di bangku plastik
-    if (i < 37) return W({ path: [[[-17.3, 23.05], [-15.6, 23.15], [-14.5, 22.95]][i - 34] as [number, number]], loop: 'stand', rot: Math.PI + (i - 35) * 0.25, act: i === 35 ? 'diam' : 'bicara', hours: [[6, 21.5]], ...(i === 36 ? { body: 'hijab', prop: 'belanja', act: 'bawa' } : {}) });
-    if (i < 39) return W({ path: [[[-11.7, 22], [-12.4, 22.3]][i - 37] as [number, number]], loop: 'sit', seat: 0.42, rot: i === 37 ? -0.5 : 0.7, act: 'duduk', body: i === 37 ? 'bapak' : 'sarung', hours: [[7, 11], [15.5, 23]] });
+    if (i < 37) return W({ path: [[[WARUNG_X - 1.3, 23.05], [WARUNG_X + 0.4, 23.15], [WARUNG_X + 1.5, 22.95]][i - 34] as [number, number]], loop: 'stand', rot: Math.PI + (i - 35) * 0.25, act: i === 35 ? 'diam' : 'bicara', hours: [[6, 21.5]], ...(i === 36 ? { body: 'hijab', prop: 'belanja', act: 'bawa' } : {}) });
+    if (i < 39) return W({ path: [[[WARUNG_X + 4.3, 22], [WARUNG_X + 3.6, 22.3]][i - 37] as [number, number]], loop: 'sit', seat: 0.42, rot: i === 37 ? -0.5 : 0.7, act: 'duduk', body: i === 37 ? 'bapak' : 'sarung', hours: [[7, 11], [15.5, 23]] });
     // Penjual keliling mendorong gerobak
-    if (i < 42) return W({ scale: 1, speed: 0.62, act: 'dorong', body: 'bapak', cart: i - 40 < 0 ? undefined : i - 40, path: i === 39 ? [[-44, 34.9], [44, 34.9]] : i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-6.3, 15.5], [-6.3, -10.4], [6.8, -10.4]], loop: 'pingpong', ...(i === 39 ? { act: 'jalan' as Act, speed: 1.1 } : {}) });
-    if (i < 46) return W({ path: [[[-3.6, -9.4], [-2.8, -9.4], [9.2, 5.2], [9.2, 6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42], act: 'bicara', hours: [[7, 11.5], [15, 22]] });
-    if (i < 50) return W({ path: [[-1.3 + ((i - 46) % 2) * 1.1, i < 48 ? -6.55 : -4.65]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', hours: [[8, 12], [15.5, 22.5]] });
+    if (i < 42) return W({ scale: 1, speed: 0.62, act: 'dorong', body: 'bapak', cart: i - 40 < 0 ? undefined : i - 40, path: i === 39 ? [[-44, 34.9], [44, 34.9]] : i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-9.3, 16.4], [-9.3, -19.5], [-4, -22.6], [7, -22.4]], loop: 'pingpong', ...(i === 39 ? { act: 'jalan' as Act, speed: 1.1 } : {}) });
+    if (i < 46) return W({ path: [[[-3.5, -20.6], [-2.7, -20.6], [5, 15.8], [5, 16.6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42], act: 'bicara', hours: [[7, 11.5], [15, 22]] });
+    if (i < 50) return W({ path: [[POS.x - 0.6 + ((i - 46) % 2) * 1.1, POS.z + (i < 48 ? -0.95 : 0.95)]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', hours: i < 48 ? [[8, 12], [15.5, 24], [0, 4.5]] : [[8, 12], [15.5, 24], [0, 1]] });
     // Menyapu halaman pagi dan sore, menyiram tanaman, dan penjual gorengan
-    if (i < 53) return W({ speed: 0.16, act: 'sapu', prop: 'sapu', body: (['mbak', 'bapak', 'hijab'] as Body[])[i - 50], path: ([[[-4.9, 7], [-4.9, -1]], [[-5.2, 35.7], [-2.6, 35.7]], [[5.6, -13.4], [1.5, -13.4]]] as [number, number][][])[i - 50], loop: 'pingpong', hours: [[5.4, 9], [16, 18.2]], dry: true });
-    if (i < 55) return W({ path: [[[-10.05, 2.1], [-4.45, 4.2]][i - 53] as [number, number]], loop: 'stand', rot: i === 53 ? -Math.PI / 2 : Math.PI, act: 'siram', prop: 'gembor', body: i === 53 ? 'sarung' : 'hijab', hours: [[6, 9], [16, 18.2]], dry: true });
-    if (i === 55) return W({ path: [[2.9, 20.98]], loop: 'stand', rot: 0, act: 'bicara', body: 'bapak', hours: [[14, 22]] });
-    if (i < 58) return W({ path: [[2.5 + (i - 56) * 0.75, 22.65]], loop: 'stand', rot: Math.PI + (i - 56) * 0.3, act: i === 56 ? 'diam' : 'bicara', hours: [[15, 21]] });
+    if (i < 53) return W({ speed: 0.16, act: 'sapu', prop: 'sapu', body: (['mbak', 'bapak', 'hijab'] as Body[])[i - 50], path: ([[[-13.8, 13], [-13.8, 3]], [[-5.2, 35.7], [-2.6, 35.7]], [[7, -22], [3, -22]]] as [number, number][][])[i - 50], loop: 'pingpong', hours: [[5.4, 9], [16, 18.2]], dry: true });
+    if (i < 55) return W({ path: [[[-13.55, 2.2], [-8.75, 4.4]][i - 53] as [number, number]], loop: 'stand', rot: i === 53 ? -Math.PI / 2 : Math.PI / 2, act: 'siram', prop: 'gembor', body: i === 53 ? 'sarung' : 'hijab', hours: [[6, 9], [16, 18.2]], dry: true });
+    if (i === 55) return W({ path: [[GORENGAN_X, 20.98]], loop: 'stand', rot: 0, act: 'bicara', body: 'bapak', hours: [[14, 22]] });
+    if (i < 58) return W({ path: [[GORENGAN_X - 0.4 + (i - 56) * 0.75, 22.65]], loop: 'stand', rot: Math.PI + (i - 56) * 0.3, act: i === 56 ? 'diam' : 'bicara', hours: [[15, 21]] });
     if (i < 60) return W({ path: [[-16.4 - (i - 58) * 1.1, 36.0]], loop: 'stand', rot: (i - 58) * 2.2 + 0.6, act: 'bicara', body: 'sarung', hours: [[4.4, 6], [17.4, 19.8]] });
-    const z = i % 2 ? 22.4 + Math.random() * 0.9 : 33.8 + Math.random() * 1.4;
+    const z = i % 2 ? 22.7 + Math.random() * 0.34 : 33.8 + Math.random() * 1.15;
     return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap' });
   }
 
-  /** Penyewa berangkat pagi dan pulang sore, lewat gang dan gerbang. */
-  tenants(list: { id: number; home: boolean; leased: boolean; look: number }[]) {
-    for (const d of list) {
-      const was = this.wasHome.get(d.id); this.wasHome.set(d.id, d.home);
-      if (was === undefined || was === d.home || !d.leased) continue;
-      const w = this.home.find((x) => !x.shown), s = doorSpots.find((x) => x.id === d.id);
-      if (!w || !s || s.y) continue;
-      const out = at(s, 0, 0.7), step = at(s, 0, 2.6), far: [number, number] = [d.id % 2 ? 44 : -44, 22.8], via: [number, number][] = s.fx > 0 ? [[8, -11.4], [-6.8, -10.8]] : [];
-      const path: [number, number][] = [[out.x, out.z], [step.x, step.z], ...via, [GATE_X + 0.5, 17.6], [GATE_X + 0.5, 22.6], far];
-      Object.assign(w, { path: d.home ? path.reverse() : path, seg: 0, t: 0, dir: 1, shown: true, speed: 1.35, ox: 0, oz: 0 });
-      Object.assign(w.me, this.person(d.look * 7 + d.id));
-    }
+  /** Dua orang keliling kompleks dari malam sampai subuh, satu membawa kentongan, satu membawa senter. */
+  private patrol(): Walker[] {
+    const ring = (d: number): Step3[] => [[-12.9 + d, 14.6], [-12.7 + d, -21.4 + d], [-8.8, -23.1 + d], [8.8 - d, -23.1 + d], [10.2 - d, -21.4 + d], [10.2 - d, 15.6 - d], [7, 16.4 - d * 0.6], [-8.6, 16.4 - d * 0.6]];
+    return [0, 1].map((k) => this.walker(260 + k, { path: ring(k * 0.75), loop: 'ring', seg: 0, t: 0.1 - k * 0.04, dir: 1, speed: 0.95, act: 'bawa', prop: k ? 'senter' : 'kentongan', body: k ? 'pemuda' : 'sarung', hours: [[21, 24], [0, 4.5]] }));
   }
 
   /** Warga yang berjalan menepi dari pemain, calon penyewa, dan satu sama lain. */
@@ -169,6 +222,7 @@ export class Crowd {
     const from = (x: number, z: number, r: number) => { const dx = w.x + w.ox - x, dz = w.z + w.oz - z, d = Math.hypot(dx, dz); if (d < r && d > 0.01) { const k = (r - d) / d; ax += dx * k; az += dz * k; } };
     from(player.x, player.z, 1.15);
     for (const o of this.others) from(o.x, o.z, 0.9);
+    for (const o of this.traffic) if (Math.abs(o.x - w.x) < 3.5 && Math.abs(o.z - w.z) < 3.5) from(o.x, o.z, o.half + 0.5);
     // Saat berpapasan masing-masing menepi ke kirinya sendiri.
     for (let k = 0; k < this.walkers.length; k++) { const o = this.walkers[k]; if (k === i || !o.shown || Math.abs(o.x - w.x) > 1.4 || Math.abs(o.z - w.z) > 1.4) continue; const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz); if (d < 1.2) { ax += Math.cos(w.rot) * (1.2 - d) * 0.5 + (d > 0.01 ? (dx / d) * (1.2 - d) * 0.3 : 0); az += -Math.sin(w.rot) * (1.2 - d) * 0.5; } }
     const l = Math.hypot(ax, az), k = l > 0.9 ? 0.9 / l : 1;
@@ -177,35 +231,55 @@ export class Crowd {
 
   update(dt: number, hour: number, player: { x: number; z: number }, height: (z: number, x?: number) => number, rain: number, water: Splash, eye: THREE.Vector3, detail: number) {
     const busy = rush(hour), o = this.o, crossing: number[] = [], people = Math.round(NEAR * (0.35 + 0.65 * busy)), draw: Person[] = [];
-    if (player.z > STREET.z0 - 0.4 && player.z < STREET.z1 + 0.4 && Math.abs(player.x - GATE_X) < 2.4) crossing.push(player.z);
+    if (player.z > STREET.z0 - 0.4 && player.z < STREET.z1 + 0.4 && Math.abs(player.x - ZEBRA_X) < 2.4) crossing.push(player.z);
     for (const p of this.others) if (p.z > STREET.z0 + 0.3 && p.z < STREET.z1 - 0.3) crossing.push(p.z);
 
-    [...this.walkers, ...this.home].forEach((w, i) => {
+    this.neighbours(dt, hour);
+    [...this.walkers, ...this.home, ...this.porch].forEach((w, i) => {
+      if (!w) return;
       const { me } = w;
-      if (w.loop !== 'once') {
+      if (w.loop !== 'once' && !w.who) {
         // Malam hari sebagian orang sudah masuk rumah. Mereka hanya muncul dan hilang saat jauh dari pemain.
         const want = (w.hours ? w.hours.some(([a, b]) => hour >= a && hour < b) : i * 7 % NEAR < people) && !(w.dry && rain > 0.15);
+        // Peronda mulai dari sudut kompleks yang paling jauh dari pemain, supaya tidak muncul tiba-tiba di depannya.
+        if (want && !w.shown && w.loop === 'ring' && i >= NEAR) { let far = 0; w.path.forEach(([x, z], k) => { if (Math.hypot(x - player.x, z - player.z) > Math.hypot(w.path[far][0] - player.x, w.path[far][1] - player.z)) far = k; }); w.seg = far; [w.x, w.z] = [w.path[far][0], w.path[far][1]]; }
         if (want !== w.shown && (Math.hypot(w.x - player.x, w.z - player.z) > 15 || this.first)) w.shown = want;
       }
       if (w.cart !== undefined) this.carts[w.cart].visible = w.shown;
       if (!w.shown) return;
       const still = w.loop === 'stand' || w.loop === 'sit';
       const covered = rain > 0.2 && i % 5 < 3 && !still && !w.cart && w.act !== 'dorong' && w.act !== 'lari', hurry = rain > 0.25 && !covered && !still && w.act === 'jalan' ? 1.8 : 1;
-      if (w.wait > 0) w.wait -= dt; else this.moveWalker(w, dt * hurry);
+      // Penjual gerobak berhenti kalau ada orang tepat di depan gerobaknya.
+      const held = w.act === 'dorong' && Math.hypot(w.x + w.ox + Math.sin(me.rot) * 1.7 - player.x, w.z + w.oz + Math.cos(me.rot) * 1.7 - player.z) < 1.35;
+      // Kendaraan yang sedang lewat tepat di depan ditunggu dulu.
+      const pass = !still && !w.lift && this.traffic.length ? this.inCar(w.x + w.ox + Math.sin(w.rot) * 0.9, w.z + w.oz + Math.cos(w.rot) * 0.9, 0.35) : undefined;
+      if (w.wait > 0) w.wait -= dt; else if (held || (pass && pass.v > 0.4 && !this.inCar(w.x + w.ox, w.z + w.oz, 0.3))) w.wait = 0.3; else this.moveWalker(w, dt * hurry);
       const moving = !still && w.wait <= 0;
-      if (!still) this.dodge(w, i, player, dt);
+      // Di selasar dan tangga tidak ada yang perlu dihindari.
+      if (w.lift) w.ox = w.oz = 0;
+      else if (!still) {
+        this.dodge(w, i, player, dt);
+        // Menepi saja kadang kurang, jadi warga tidak pernah masuk ke badan pemain atau ke benda padat.
+        const p = { x: w.x + w.ox, z: w.z + w.oz }, dx = p.x - player.x, dz = p.z - player.z, d = Math.hypot(dx, dz);
+        if (d < 0.5) { const side = d > 0.01 ? [dx / d, dz / d] : [Math.cos(w.rot), -Math.sin(w.rot)]; p.x = player.x + side[0] * 0.5; p.z = player.z + side[1] * 0.5; }
+        const car = this.inCar(p.x, p.z, 0.22);
+        if (car) { const s = Math.sin(car.dir), k = Math.cos(car.dir), v = (p.x - car.x) * s + (p.z - car.z) * k, move = (v < 0 ? -1 : 1) * (car.wide + 0.22) - v; p.x += s * move; p.z += k * move; }
+        this.push(p); w.ox = p.x - w.x; w.oz = p.z - w.z;
+      }
       const x = w.x + w.ox, z = w.z + w.oz;
       if (z > STREET.z0 && z < STREET.z1) crossing.push(z);
-      const act: Act = !moving && !still ? 'diam' : covered ? 'payung' : hurry > 1 ? 'lari' : w.act, len = this.people.length(act), before = Math.floor(me.phase * 2);
+      if (w.greet) w.greet = Math.max(0, w.greet - dt);
+      const act: Act = w.greet ? (w.loop === 'sit' ? 'sapaduduk' : 'sapa') : !moving && !still ? 'diam' : covered ? 'payung' : hurry > 1 ? 'lari' : w.act, len = this.people.length(act), before = Math.floor(me.phase * 2);
       // Langkah animasi mengikuti jarak yang ditempuh, supaya kakinya tidak meluncur.
       const reach = act === 'lari' ? 2.05 : act === 'dorong' ? 0.86 : 1.12;
       me.phase += moving && act !== 'sapu' ? (dt * w.speed * hurry) / (reach * me.scale) : dt / len;
       me.act = act;
       if (moving && Math.floor(me.phase * 2) !== before) { const side = before % 2 ? 1 : -1, s = Math.sin(me.rot), cs = Math.cos(me.rot); water.foot(x + s * 0.3 + cs * 0.1 * side, height(z, x), z + cs * 0.3 - s * 0.1 * side, s, cs, (act === 'lari' ? 1.5 : 0.9) * me.scale); }
-      me.rot += Math.atan2(Math.sin(w.rot - me.rot), Math.cos(w.rot - me.rot)) * Math.min(1, dt * 7);
+      const face = w.greet ? this.facing.get(w) ?? w.rot : w.rot;
+      me.rot += Math.atan2(Math.sin(face - me.rot), Math.cos(face - me.rot)) * Math.min(1, dt * 7);
       if (this.first) me.rot = w.rot;
       me.x = x; me.z = z;
-      const ground = w.seat !== undefined ? w.seat - 0.45 * me.scale + height(z, x) : height(z, x);
+      const ground = w.seat !== undefined ? w.seat - 0.45 * me.scale + height(z, x) : w.lift ?? height(z, x);
       me.y = this.first ? ground : THREE.MathUtils.damp(me.y, ground, 14, dt);
       me.visible = true;
       const own = me.prop; if (covered) me.prop = 'payung';
@@ -217,6 +291,7 @@ export class Crowd {
       }
     });
     this.first = false;
+    draw.push(...this.extra);
     for (const f of this.far) {
       f.x += f.v * dt;
       const ax = Math.abs(f.x);
@@ -249,10 +324,11 @@ export class Crowd {
         const gap = (u.x - v.x) * v.dir;
         if (gap > 0) room = Math.min(room, gap - (u.len + v.len) / 2 - 1.2);
       }
-      const toZebra = (GATE_X - v.x) * v.dir - 2.4 - v.len / 2;
+      const toZebra = (ZEBRA_X - v.x) * v.dir - 2.4 - v.len / 2;
       if (toZebra > -0.6 && crossing.some((z) => Math.abs(z - v.z) < 2.6)) room = Math.min(room, toZebra);
       const toPlayer = (player.x - v.x) * v.dir - v.len / 2 - 1;
       if (toPlayer > -1 && Math.abs(player.z - v.z) < 1.5) room = Math.min(room, toPlayer);
+      for (const u of this.traffic) if (Math.abs(u.z - v.z) < 1.3) { const gap = (u.x - v.x) * v.dir; if (gap > 0) room = Math.min(room, gap - v.len / 2 - u.half - 1.2); }
       if (this.truck && Math.abs(this.truck.z - v.z) < 1.8) { const gap = (this.truck.x - v.x) * v.dir - v.len / 2 - 3; if (gap > -4) room = Math.min(room, gap); }
       const target = Math.min(v.max * pace, Math.max(0, room * 1.1));
       v.v += THREE.MathUtils.clamp(target - v.v, -14 * dt, 3 * dt);
@@ -273,8 +349,23 @@ export class Crowd {
     this.people.update(draw, eye, 5 + detail * 10, 30 + detail * 75);
   }
 
+  private facing = new Map<Walker, number>();
+  /** Penyewa yang berpapasan saling menyapa. */
+  private neighbours(dt: number, hour: number) {
+    const list: Talker[] = [...this.riding];
+    for (const w of [...this.home, ...this.porch]) {
+      if (!w?.shown || !w.who || (w.lift ?? 0) > 0.5) continue;
+      const wave = (x: number, z: number) => { this.facing.set(w, Math.atan2(x - w.me.x, z - w.me.z)); w.greet = 1.9; if (w.loop === 'once') w.wait = 1.9; };
+      list.push({ ...w.who, x: w.me.x, y: w.me.y, z: w.me.z, mood: w.mood && w.loop === 'once' ? w.mood : 'santai', face: wave });
+    }
+    for (const t of list) { const old = this.seen.get(t.id); if (old) { Object.assign(old, t); } else this.seen.set(t.id, t); }
+    for (const id of [...this.seen.keys()]) if (!list.some((t) => t.id === id)) this.seen.delete(id);
+    this.greet.update(dt, hour, [...this.seen.values()]);
+  }
+  private seen = new Map<number, Talker>();
+
   private moveWalker(w: Walker, dt: number) {
-    if (w.loop === 'stand' || w.loop === 'sit') { [w.x, w.z] = w.path[0]; return; }
+    if (w.loop === 'stand' || w.loop === 'sit') { w.x = w.path[0][0]; w.z = w.path[0][1]; return; }
     const n = w.path.length;
     const at = (k: number) => w.path[((k % n) + n) % n];
     let from = at(w.seg), to = at(w.seg + 1);
@@ -285,12 +376,13 @@ export class Crowd {
       else {
         const next = w.seg + w.dir;
         if (next < 0 && w.loop === 'ring') w.seg = n - 1, w.t = 1;
-        else if (next > last && w.loop === 'once') { w.shown = false; w.t = 1; }
+        else if (next > last && w.loop === 'once') { w.shown = false; w.t = 1; const done = w.done; w.done = undefined; done?.(); }
         else if (next < 0 || next > last) { if (w.pause) w.wait = 3 + Math.random() * 8; w.t = THREE.MathUtils.clamp(w.t, 0, 1); w.dir = -w.dir as 1 | -1; }
         else { w.t = w.dir > 0 ? 0 : 1; w.seg = w.loop === 'ring' ? next % n : next; }
       }
       from = at(w.seg); to = at(w.seg + 1);
     }
+    w.lift = from[2] === undefined && to[2] === undefined ? undefined : (from[2] ?? 0) + ((to[2] ?? 0) - (from[2] ?? 0)) * w.t;
     w.x = from[0] + (to[0] - from[0]) * w.t;
     w.z = from[1] + (to[1] - from[1]) * w.t;
     w.rot = Math.atan2((to[0] - from[0]) * w.dir, (to[1] - from[1]) * w.dir);

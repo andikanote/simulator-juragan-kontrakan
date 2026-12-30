@@ -65,7 +65,7 @@ export function finishViewing(a: Applicant, door: Door, asking: number): { fits:
     return { fits: false, text: `${a.tenant.name} pulang dari ${door.name}: ${missing.length === wants.length ? `harganya belum sepadan, ${facilityWord(missing[0])} juga tidak ada.` : 'harganya di atas kemampuannya.'}` };
   }
   a.stage = 'cari';
-  return { fits: true, text: `${a.tenant.name} cocok dengan ${door.name} dan sedang mencari Bapak.` };
+  return { fits: true, text: `${a.tenant.name} cocok dengan ${door.name} dan menunggu {juragan} di depan kamar.` };
 }
 
 /** Komentar saat melihat kamar, untuk balon di atas kepalanya. */
@@ -82,7 +82,7 @@ export function startInterview(a: Applicant, door: Door) {
   if (a.stage !== 'bicara') a.stage = 'bicara';
   if (a.lines.length) return;
   a.lines.push(
-    { who: 'tenant', text: `Permisi, Pak Juned. Saya ${a.tenant.name}. Tadi saya sudah lihat ${door.name}, boleh tanya-tanya?` },
+    { who: 'tenant', text: `Permisi, {juragan}. Saya ${a.tenant.name}${a.app ? ' yang janjian lewat Kontrak.in' : ''}. Tadi saya sudah lihat ${door.name}, boleh tanya-tanya?` },
     { who: 'juned', text: 'Boleh, silakan. Saya juga mau kenalan dulu ya.' },
   );
 }
@@ -99,36 +99,36 @@ export function ask(s: GameState, a: Applicant, q: QuestionId): boolean {
   let answer = '', note = '';
   switch (q) {
     case 'perabot':
-      answer = t.own ? 'Sudah, Pak. Kasur sama lemari saya bawa sendiri. Kosongan saja cukup.' : 'Belum, Pak. Kalau bisa sekalian isinya. Nambah sedikit tidak apa-apa.';
+      answer = t.own ? 'Sudah, {juragan}. Kasur sama lemari saya bawa sendiri. Kosongan saja cukup.' : 'Belum, {juragan}. Kalau bisa sekalian isinya. Nambah sedikit tidak apa-apa.';
       if (!t.own) note = (t.extra ?? 1) > 1.25 ? 'Dia kelihatan malas belanja perabot sendiri.' : 'Dia menghitung dulu di kepalanya.';
       break;
     case 'kenalan':
-      answer = `${p.fullName}, Pak. Umur ${p.age}. Asli ${p.city}, sekarang tinggal di ${p.claimedDistrict}.`;
+      answer = `${p.fullName}, {juragan}. Umur ${p.age}. Asli ${p.city}, sekarang tinggal di ${p.claimedDistrict}.`;
       if (lied('asal')) note = 'Dia berpikir sebentar sebelum menyebut alamat.';
       break;
     case 'kerja':
-      answer = t.type === 'mahasiswa' ? `${p.job}, Pak, ${p.place}. Sudah tahun ke-${Math.min(4, p.years)}.` : `${p.job}, Pak, di ${p.place}. Sudah ${p.years} tahun.`;
+      answer = t.type === 'mahasiswa' ? `${p.job}, {juragan}, ${p.place}. Sudah tahun ke-${Math.min(4, p.years)}.` : `${p.job}, {juragan}, di ${p.place}. Sudah ${p.years} tahun.`;
       if (lied('kerja')) note = 'Waktu ditanya nama atasannya, dia malah membahas cuaca.';
       break;
     case 'penghasilan':
-      answer = t.type === 'mahasiswa' ? `Kiriman orang tua sama kerja sambilan, sekitar ${rupiah(p.income)}, Pak.` : `Rata-rata ${rupiah(p.income)} sebulan, Pak.`;
+      answer = t.type === 'mahasiswa' ? `Kiriman orang tua sama kerja sambilan, sekitar ${rupiah(p.income)}, {juragan}.` : `Rata-rata ${rupiah(p.income)} sebulan, {juragan}.`;
       note = ['Dia menghitung di jari, lalu tertawa kecil.', 'Jawabannya cepat, tapi tidak rinci.', 'Dia menjelaskan pos pengeluarannya satu per satu.'][level(noisy(t.finance, 20))];
       break;
     case 'status':
       answer = p.married && !lied('status')
-        ? `Sudah menikah, Pak. Nanti tinggal sama ${p.family[0].relation.toLowerCase()} saya${kids ? ` dan ${kids} anak` : ''}.`
-        : 'Belum menikah, Pak. Sendirian saja.';
+        ? `Sudah menikah, {juragan}. Nanti tinggal sama ${p.family[0].relation.toLowerCase()} saya${kids ? ` dan ${kids} anak` : ''}.`
+        : 'Belum menikah, {juragan}. Sendirian saja.';
       if (lied('status')) note = 'Tangannya refleks menutupi cincin.';
       break;
     case 'alasan':
-      answer = p.stars === null ? 'Ini pertama kali saya ngontrak, Pak. Biasanya di rumah orang tua.' : `Dulu ngontrak di tempat ${p.owner}. ${pick(s, p.stars < 3 ? data.badReasons : data.reasons)}`;
+      answer = p.stars === null ? 'Ini pertama kali saya ngontrak, {juragan}. Biasanya di rumah orang tua.' : `Dulu ngontrak di tempat ${p.owner}. ${pick(s, p.stars < 3 ? data.badReasons : data.reasons)}`;
       break;
     case 'kebiasaan':
-      answer = ['Teman saya banyak, Pak. Suka ngumpul sampai malam.', 'Kadang ada tamu, Pak, tapi nggak sering.', 'Saya jarang terima tamu, Pak. Malam biasanya istirahat.'][level(noisy(t.harmony, 18))];
+      answer = ['Teman saya banyak, {juragan}. Suka ngumpul sampai malam.', 'Kadang ada tamu, {juragan}, tapi nggak sering.', 'Saya jarang terima tamu, {juragan}. Malam biasanya istirahat.'][level(noisy(t.harmony, 18))];
       note = ['Bungkus permen jatuh dari sakunya, dan dia biarkan.', 'Pakaiannya rapi, sepatunya agak berdebu.', 'Dia melepas sandal dan merapikannya sebelum mendekat.'][level(noisy(t.tidiness, 18))];
       break;
     case 'bayar':
-      answer = ['Pokoknya beres, Pak. Tenang saja, kita kan sudah seperti saudara.', 'Biasanya habis gajian, Pak. Paling telat sedikit.', 'Saya sisihkan dari awal bulan, Pak. Lebih enak kalau tepat waktu.'][level(noisy(t.honesty, 26))];
+      answer = ['Pokoknya beres, {juragan}. Tenang saja, kita kan sudah seperti saudara.', 'Biasanya habis gajian, {juragan}. Paling telat sedikit.', 'Saya sisihkan dari awal bulan, {juragan}. Lebih enak kalau tepat waktu.'][level(noisy(t.honesty, 26))];
       break;
   }
   a.asked.push(q);
@@ -144,7 +144,7 @@ export function ask(s: GameState, a: Applicant, q: QuestionId): boolean {
 export function askPapers(a: Applicant) {
   if (a.stage !== 'bicara' || a.papers) return;
   a.papers = true;
-  a.lines.push({ who: 'juned', text: 'Baik, sejauh ini saya oke. Boleh saya lihat berkasnya?' }, { who: 'tenant', text: 'Boleh, Pak. Ini sudah saya siapkan.' });
+  a.lines.push({ who: 'juned', text: 'Baik, sejauh ini saya oke. Boleh saya lihat berkasnya?' }, { who: 'tenant', text: 'Boleh, {juragan}. Ini sudah saya siapkan.' });
 }
 
 /** Kartu keluarga hanya diminta kalau pemain tahu dia sudah menikah, dari cerita atau dari KTP. */
@@ -158,8 +158,8 @@ export function requestDoc(a: Applicant, d: DocId): boolean {
   if (!a.papers || a.docs.includes(d) || (d === 'kk' && !knowsMarried(a))) return false;
   const p = a.tenant.profile!;
   a.docs.push(d);
-  if (d === 'ktp') a.lines.push({ who: 'juned', text: 'Saya lihat KTP-nya, ya.' }, { who: 'tenant', text: 'Ini, Pak.' });
-  else if (d === 'kk') a.lines.push({ who: 'juned', text: 'Karena sudah menikah, saya perlu lihat kartu keluarganya juga.' }, { who: 'tenant', text: p.lies.includes('status') ? 'Oh... iya, Pak. Ada kok.' : 'Ada, Pak. Silakan.' });
+  if (d === 'ktp') a.lines.push({ who: 'juned', text: 'Saya lihat KTP-nya, ya.' }, { who: 'tenant', text: 'Ini, {juragan}.' });
+  else if (d === 'kk') a.lines.push({ who: 'juned', text: 'Karena sudah menikah, saya perlu lihat kartu keluarganya juga.' }, { who: 'tenant', text: p.lies.includes('status') ? 'Oh... iya, {juragan}. Ada kok.' : 'Ada, {juragan}. Silakan.' });
   else a.lines.push({ who: 'juned', text: 'Saya telepon pemilik kontrakan yang lama dulu, ya.' }, { who: 'note', text: p.stars === null ? 'Belum ada pemilik lama yang bisa dihubungi.' : `${p.owner} mengangkat telepon.` });
   return true;
 }
@@ -179,13 +179,13 @@ export function confront(s: GameState, a: Applicant, c: ClaimId): boolean {
   a.confronted.push(c);
   a.lines.push({ who: 'juned', text: `Soal ${CLAIMS[c].toLowerCase()}, kok di KTP tertulis “${claimPair(p, c).written}”?` });
   if (p.lies.includes(c)) a.lines.push({ who: 'tenant', text: pick(s, data.excuses[c]) }, { who: 'note', text: 'Ceritanya memang tidak cocok. Dia jadi salah tingkah.' });
-  else a.lines.push({ who: 'tenant', text: 'Memang begitu, Pak. Sama saja, kan?' }, { who: 'note', text: 'Tidak ada yang janggal.' });
+  else a.lines.push({ who: 'tenant', text: 'Memang begitu, {juragan}. Sama saja, kan?' }, { who: 'note', text: 'Tidak ada yang janggal.' });
   return true;
 }
 
 export function reviewText(t: Tenant): string {
   const p = t.profile!;
   if (p.stars === null) return 'Belum pernah mengontrak, jadi belum punya rating.';
-  const pay = p.lateMonths > 3 ? `Hati-hati, Pak. Telat bayar sampai ${p.lateMonths} kali.` : p.lateMonths > 0 ? `Pernah telat ${p.lateMonths} kali, tapi akhirnya bayar.` : 'Bayarnya selalu tepat waktu.';
+  const pay = p.lateMonths > 3 ? `Hati-hati, {juragan}. Telat bayar sampai ${p.lateMonths} kali.` : p.lateMonths > 0 ? `Pernah telat ${p.lateMonths} kali, tapi akhirnya bayar.` : 'Bayarnya selalu tepat waktu.';
   return `${pay} ${['Kamarnya saya cat ulang habis dia pindah.', 'Kamarnya lumayan terawat.', 'Kamarnya bersih waktu ditinggal.'][level(t.tidiness)]}`;
 }

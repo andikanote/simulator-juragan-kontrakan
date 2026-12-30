@@ -1,6 +1,7 @@
 // Suara lingkungan, semuanya dibangkitkan langsung di browser tanpa berkas rekaman.
+import { knock, lengthOf, speak } from './voice';
 type Loop = { gain: GainNode; filter: BiquadFilterNode };
-export interface Ambience { hour: number; rain: number; wind: number; night: number; /** Jarak ke tengah jalan raya dalam meter. */ road: number; wet: number }
+export interface Ambience { hour: number; rain: number; wind: number; night: number; /** Jarak ke tengah jalan raya dalam meter. */ road: number; wet: number; /** Telinga pemain dan arah kanannya. */ ear?: { x: number; z: number; rx: number; rz: number }; /** Kendaraan bergerak terdekat di dalam kompleks. */ engine?: { x: number; z: number; speed: number; car: boolean } | null }
 
 export class Ambient {
   on = true;
@@ -11,10 +12,13 @@ export class Ambient {
 
   constructor() {
     // Browser baru mengizinkan suara setelah pemain menyentuh halaman.
-    const wake = () => { if (this.on) this.start(); };
+    const wake = () => { if (this.on && !this.held) this.start(); };
     addEventListener('pointerdown', wake); addEventListener('keydown', wake);
-    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else if (this.on) void this.ctx.resume(); });
+    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else if (this.on && !this.held) void this.ctx.resume(); });
   }
+  private held = false;
+  /** Bisu sementara selama permainan dijeda. */
+  hold(on: boolean) { if (this.held === on) return; this.held = on; if (on) void this.ctx?.suspend(); else if (this.on) this.start(); }
   set(on: boolean) { this.on = on; if (!on) void this.ctx?.suspend(); else this.start(); }
 
   private start() {
@@ -54,6 +58,7 @@ export class Ambient {
     const dry = 1 - Math.min(1, a.rain * 3), sing = dry * Math.max(0, 1 - a.night) * (a.hour < 9.5 ? 1 : a.hour > 15.5 ? 0.6 : 0.25);
     if ((this.bird -= dt) < 0) { this.bird = (0.8 + Math.random() * 3.5) / Math.max(0.2, sing); if (sing > 0.05) this.chirp(sing); }
     if ((this.cricket -= dt) < 0) { this.cricket = 0.55 + Math.random() * 0.5; const k = dry * a.night; if (k > 0.1) this.trill(k); }
+    this.hum(a.engine);
     if ((this.motor -= dt) < 0) { this.motor = 5 + Math.random() * 9; if (day === 1) this.pass(0.03 + near * 0.12); }
   }
 
@@ -92,6 +97,44 @@ export class Ambient {
     if (this.ctx?.state !== 'running') return;
     this.burst(this.brown, delay, 3.8, 'lowpass', 190, 1.1, 0.12, 0.7);
     this.burst(this.brown, delay + 0.5, 3, 'lowpass', 120, 0.8, 0.4, 0.5);
+  }
+  /** Keras dan arah suara dari satu titik. `reach` jarak terjauh yang masih terdengar. */
+  private from(x: number, z: number, reach: number): { k: number; pan: number } {
+    const e = this.last?.ear;
+    if (!e) return { k: 0, pan: 0 };
+    const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
+    return { k: Math.max(0, 1 - d / reach) ** 1.6, pan: Math.max(-0.85, Math.min(0.85, (dx * e.rx + dz * e.rz) / Math.max(3, d))) };
+  }
+  private spot(x: number, z: number, reach: number): { node: AudioNode; k: number } | null {
+    if (this.ctx?.state !== 'running') return null;
+    const { k, pan } = this.from(x, z, reach);
+    if (k < 0.02) return null;
+    const p = this.ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.out);
+    return { node: p, k };
+  }
+  /** Orang bicara di satu tempat, `wait` detik lagi. Mengembalikan lamanya walau terlalu jauh untuk terdengar. */
+  voice(text: string, x: number, z: number, wait: number, pitch: number): number {
+    const s = this.spot(x, z, 30);
+    return s ? speak(this.ctx!, s.node, this.white, text, this.ctx!.currentTime + 0.03 + wait, pitch, 0.26 * s.k) : lengthOf(text);
+  }
+  /** Satu ketukan kentongan. Terdengar lebih jauh daripada orang bicara. */
+  kentong(x: number, z: number, wait: number) {
+    const s = this.spot(x, z, 60);
+    if (s) knock(this.ctx!, s.node, this.white, this.ctx!.currentTime + 0.03 + wait, 0.12 * s.k);
+  }
+  private motorOf: { o: OscillatorNode; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode } | null = null;
+  /** Dengung kendaraan penyewa yang sedang lewat di dekat pemain. */
+  private hum(e: Ambience['engine']) {
+    const ctx = this.ctx!, near = e ? this.from(e.x, e.z, 26) : { k: 0, pan: 0 };
+    if (!this.motorOf) {
+      if (near.k < 0.02) return;
+      const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner();
+      o.type = 'sawtooth'; f.type = 'lowpass'; g.gain.value = 0; o.connect(f).connect(g).connect(p).connect(this.out); o.start();
+      this.motorOf = { o, f, g, p };
+    }
+    const m = this.motorOf, t = ctx.currentTime, v = e?.speed ?? 0;
+    if (e) { m.o.frequency.setTargetAtTime((e.car ? 48 : 66) + v * (e.car ? 7 : 12), t, 0.15); m.f.frequency.setTargetAtTime((e.car ? 240 : 380) + v * 45, t, 0.15); m.p.pan.setTargetAtTime(near.pan, t, 0.1); }
+    m.g.gain.setTargetAtTime(near.k * 0.075, t, 0.18);
   }
   step(power: number) {
     if (this.ctx?.state !== 'running') return;
