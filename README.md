@@ -6,7 +6,7 @@
 
 [Fitur](#fitur) · [Mulai main](#mulai-main) · [Kontrol](#kontrol) · [Untuk pengembang](#untuk-pengembang) · [Status](#status)
 
-![Kampung Melati dari atas saat sore](docs/gambar/kampung-melati.jpg)
+![Kampung Melati dari atas](docs/gambar/kampung-melati.jpg)
 
 </div>
 
@@ -56,7 +56,7 @@ Klik lahan bertanda "Area Ekspansi" dan pilih desainnya.
 
 Tukang mengerjakannya dari pondasi, dinding, atap, sampai finishing. Truk mengantar material di setiap tahap.
 
-![Tukang bekerja dan truk mengantar bata](docs/gambar/proses-bangun.jpg)
+![Tukang memasang dinding di belakang papan proyek](docs/gambar/proses-bangun.jpg)
 
 ### Ekspansi ke seluruh Jakarta
 
@@ -72,7 +72,11 @@ Lokasi baru dibayar lunas, atau dicicil dengan uang muka 40% dan sisanya 12 bula
 
 ### Kampung yang hidup
 
-Siang dan malam berganti, warga lalu lalang, dan hujan membuat jalan basah memantulkan langit. Genangan yang terinjak ikut memercik.
+Langit berganti selama 24 jam, dari kabut pagi sampai malam dengan lampu 2700K. Cuacanya cerah, berawan, gerimis, atau hujan deras. Jalan menggelap dan tergenang sedikit demi sedikit, lalu mengering lagi setelah reda.
+
+Warga menyapu, menyiram tanaman, belanja di warung, mendorong gerobak, dan mengobrol di saung. Anak-anak main bola, penyewa berangkat pagi lalu pulang sore, dan kucing berkeliaran.
+
+![Kampung Melati saat sore dari dekat](docs/gambar/kampung-sore.jpg)
 
 ![Hujan saat senja dengan pantulan di jalan](docs/gambar/hujan-senja.jpg)
 
@@ -87,7 +91,16 @@ npm run dev
 
 Buka http://localhost:5173. Permainan tersimpan otomatis di browser.
 
-Kalau terasa berat, turunkan Grafis di menu Jeda. Pilihan "otomatis" menurunkannya sendiri saat di bawah 30 fps.
+Jam berjalan seperti jam sungguhan. Tombol Tunggu melompat ke calon berikutnya, sore, atau pagi, dan dari rumah Pak Juned hari bisa dipercepat. Kecepatan jam, grafis, cuaca, kamera, dan suara lingkungan diatur di menu Jeda.
+
+| Grafis | Yang aktif |
+|---|---|
+| Ultra | Resolusi, bayangan, dan pantulan paling rapat |
+| Tinggi | Semua efek, bawaan mode otomatis |
+| Sedang | Tanpa ambient occlusion, pantulan lebih ringan |
+| Rendah | Tanpa pantulan, kabut volumetrik, dan efek akhir |
+
+Pilihan "otomatis" menurunkan resolusi dulu, lalu kualitas, kalau komputer tidak sanggup menjaga sekitar 45 fps.
 
 ## Kontrol
 
@@ -97,11 +110,13 @@ Kalau terasa berat, turunkan Grafis di menu Jeda. Pilihan "otomatis" menurunkann
 | Berlari | `Shift` |
 | Memutar kamera | Tahan klik lalu geser |
 | Zoom | Roda mouse |
+| Ganti kamera: biasa, isometrik, sinematik | `C` |
 | Mengetuk pintu, bicara, memeriksa | `E` |
 | Memilih kalimat saat ngobrol | `1` sampai `9` |
 | Membangun | Klik lahan kosong |
 | Toko | `T` |
 | Buku sewa | `B` |
+| Menunggu | `N` |
 | Peta Jakarta | `M` |
 | Pulang atau ke kontrakan | `H` |
 | Jeda | `Esc` |
@@ -135,7 +150,7 @@ docs/      Gambar untuk README ini
 
 | Yang diubah | Berkas |
 |---|---|
-| Kas awal, tenor, biaya bulanan, cicilan | [economy.json](src/data/economy.json) |
+| Kas awal, tenor, biaya bulanan, cicilan, kecepatan jam | [economy.json](src/data/economy.json) |
 | Barang toko dan tambahan sewanya | [facilities.json](src/data/facilities.json) |
 | Desain, lahan, dan tahap bangunan | [designs.json](src/data/designs.json) |
 | Lokasi ekspansi | [locations.json](src/data/locations.json) |
@@ -144,7 +159,19 @@ docs/      Gambar untuk README ini
 
 ### Karakter
 
-Setiap karakter punya 35 tulang, mesh terpisah per bagian, garis grafit, dan animasi termasuk 120 frame ekspresi. Kodenya di [character.ts](src/world/character.ts). Untuk melihatnya dari dekat, jalankan `npm run dev` lalu buka http://localhost:5173/karakter.html.
+Setiap karakter punya 35 tulang, mesh terpisah per bagian, dan animasi termasuk 120 frame ekspresi. Garis grafitnya hanya ada di berkas GLB, tidak digambar di dalam game. Kodenya di [character.ts](src/world/character.ts).
+
+![Studio karakter](docs/gambar/studio-karakter.jpg)
+
+- Wajah: 30 blendshape bernama ARKit, 12 ekspresi, dan gerak bibir dari teks ([face.ts](src/world/face.ts)). Ekspresi mengikuti kejadian di permainan ([mood.ts](src/world/mood.ts)).
+- Badan: linear blend skinning di GPU, blendshape korektif di siku dan lutut, serta IK dua tulang untuk kaki dan tangan ([ik.ts](src/world/ik.ts)).
+- Bahan: normal map tangent-space dan kekasaran per texel untuk kulit, kain, rambut, kulit sepatu, karet, dan logam, dengan GGX bawaan Three.js ([materials.ts](src/world/materials.ts)).
+
+Buka `/karakter.html` di server pengembangan untuk memeriksa karakter: wireframe, UV checker, statistik mesh, blendshape, IK, tiga lampu, dan depth of field. Di dalam game, tambahkan `?debug` pada alamat, lalu pilih tampilannya di menu Jeda.
+
+### Layar pembuka
+
+Selama dunia 3D disiapkan, `index.html` memutar video kampung 10 detik dari `public/` (`loading.webm`, cadangan `loading.mp4`, dan gambar diam `loading.jpg`). `src/boot.ts` memulai videonya, lalu memuat permainan, dan `src/loading.ts` mengatur garis kemajuan serta peralihan ke menu. Video ini rekaman, jadi perlu direkam ulang kalau tampilan kampung berubah banyak.
 
 ### Catatan
 
@@ -162,7 +189,8 @@ Versi 0.1.0, masih prototipe.
 - [ ] Dunia 3D untuk lokasi di luar Kampung Melati
 - [ ] Cerita dan tokoh pendamping
 - [ ] Uang jaminan dan melacak penyewa yang kabur
-- [ ] Suara dan musik
+- [x] Suara lingkungan
+- [ ] Musik
 
 ## Data peta
 

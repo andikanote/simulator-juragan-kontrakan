@@ -350,3 +350,19 @@ describe('membangun di lahan sendiri', () => {
     }
   }, 60000);
 });
+
+describe('jam', () => {
+  it('maju tanpa kehilangan detik dan melapor saat calon tiba atau ganti hari', () => {
+    const s = sim.newGame(5);
+    s.hour = 15.6;
+    const next = sim.nextArrival(s);
+    expect(next).toBeCloseTo(16.1);
+    expect(sim.advanceClock(s, 1 / 3600)).toEqual({ arrived: false, midnight: false });
+    expect(s.hour).toBeCloseTo(15.6 + 1 / 3600, 9);
+    expect(sim.advanceClock(s, 0.6).arrived).toBe(true);
+    s.hour = 23.9;
+    expect(sim.nextArrival(s)).toBe(0);
+    expect(sim.advanceClock(s, 0.2).midnight).toBe(true);
+    expect(s.hour).toBeCloseTo(0.1);
+  });
+});

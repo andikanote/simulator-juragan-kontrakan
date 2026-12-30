@@ -5,12 +5,13 @@ import { LOCATIONS, ownedIds, type PayWay } from '../sim/expansion';
 import { askingPrice, fairOf, leaseTotal, surcharge } from '../sim/rent';
 import * as sim from '../sim/sim';
 import * as talkWith from '../sim/interview';
-import { guestCards, interviewView } from './interview';
+import { clockText, guestCards, interviewView } from './interview';
 import type { Applicant, ClaimId, DesignId, DocId, Door, FacilityId, GameEvent, GameState, LocationId, MonthReport, QuestionId } from '../sim/types';
 import { kotaName, mapView, placeView, type Spot } from './map';
 import { ICONS } from './icons';
 import { advised, buildCard, plotView } from './plot';
 import { contents, priceLines, shopView, type Kind } from './shop';
+import { VIEWS } from '../world/inspect';
 import './style.css';
 
 const { rupiah } = sim;
@@ -28,14 +29,17 @@ export interface Host {
   /** Hari ditambah jam, untuk kemajuan bangunan. */
   now(): number;
   fast(on: boolean): void;
+  /** Percepat jam sampai hari ditambah jam ini. */
+  wait(until: number): void;
   travel(): void;
   restoreSafe(): void;
-  options(): { grafis: string; cuaca: string; fps: string };
-  setOption(key: 'grafis' | 'cuaca' | 'fps', value: string): void;
+  options(): Record<OptionKey, string>;
+  setOption(key: OptionKey, value: string): void;
 }
+export type OptionKey = 'jam' | 'grafis' | 'cuaca' | 'fps' | 'kamera' | 'suara' | 'karakter' | 'sorot';
 type Panel =
   | { kind: 'title'; hasSave: boolean }
-  | { kind: 'book' | 'pause' | 'home' | 'broke' }
+  | { kind: 'book' | 'pause' | 'home' | 'wait' | 'broke' }
   | { kind: 'door'; id: number; at: boolean; note?: string }
   | { kind: 'interview'; id: number; doc?: DocId; log?: boolean }
   | { kind: 'map'; spot: Spot; way: PayWay }
@@ -58,19 +62,23 @@ export class UI {
   constructor(root: HTMLElement, private host: Host) {
     root.innerHTML = `
       <div class="labels" data-h="labels" aria-hidden="true"></div>
+      <button class="cine" data-do="view" hidden>Kembali ke kamera biasa <kbd>C</kbd></button>
       <div class="hud" hidden>
-        <div class="glass status">
-          <b data-h="cash"></b>
-          <div><span data-h="sky"></span><span data-h="clock"></span><span data-h="date"></span><span class="rep" data-h="rep"></span></div>
+        <div class="side">
+          <div class="glass status">
+            <div class="when"><span data-h="sky"></span><b data-h="clock"></b><span data-h="date"></span></div>
+            <div class="kas"><b data-h="cash"></b><span class="rep" data-h="rep" title="Reputasi"></span></div>
+          </div>
+          <div class="glass todo" data-h="todo"></div>
         </div>
         <nav class="glass tools">
           <button data-do="book" title="Buku sewa (B)">${ICONS.book}Buku</button>
           <button data-do="shop" title="Toko (T)">${ICONS.shop}Toko</button>
           <button data-do="map" title="Peta Jakarta (M)">${ICONS.map}Peta</button>
+          <button data-do="wait" title="Tunggu (N)">${ICONS.clock}Tunggu</button>
           <button data-do="travel" title="Tombol H"><span data-h="travel"></span></button>
           <button data-do="pause" title="Jeda (Esc)">${ICONS.pause}Jeda</button>
         </nav>
-        <div class="todo" data-h="todo"></div>
         <div class="toasts" data-h="toasts" role="status"></div>
         <div class="glass prompt" data-h="prompt" hidden></div>
         <div class="glass fast" data-h="fast" hidden><div><b data-h="fastday"></b><span>Waktu dipercepat</span></div><button data-do="stopfast">Berhenti</button></div>
@@ -79,6 +87,7 @@ export class UI {
       <div data-h="layer"></div>`;
     root.querySelectorAll<HTMLElement>('[data-h]').forEach((el) => { this.hud[el.dataset.h!] = el; });
     this.hud.hud = root.querySelector('.hud')!;
+    this.hud.cine = root.querySelector('.cine')!;
     this.layer = this.hud.layer;
     root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do]');
@@ -104,24 +113,27 @@ export class UI {
     this.last[key] = value;
     this.hud[key].innerHTML = value;
   }
-  update(info: { prompt: string; fps: string; fast: boolean; nearHome: boolean }) {
+  update(info: { prompt: string; fps: string; fast: boolean; wait: number; nearHome: boolean }) {
     const s = this.host.state();
-    this.hud.hud.hidden = this.panel?.kind === 'title' || this.panel?.kind === 'interview';
+    const cine = this.host.options().kamera === 'sinematik' && !this.panel && !info.fast;
+    this.hud.cine.hidden = !cine;
+    this.hud.hud.hidden = cine || this.panel?.kind === 'title' || this.panel?.kind === 'interview';
     this.set('cash', rupiah(s.cash));
     this.set('date', sim.dateText(s.day));
-    const m = Math.floor((s.hour % 1) * 6) * 10;
-    this.set('clock', `${String(Math.floor(s.hour)).padStart(2, '0')}.${String(m).padStart(2, '0')}`);
+    this.set('clock', clockText(s.hour));
     this.set('rep', `${ICONS.star}${Math.round(s.reputation)}`);
     this.set('sky', s.hour >= 6 && s.hour < 18 ? ICONS.sun : ICONS.moon);
     this.set('travel', info.nearHome ? `${ICONS.door}Kontrakan` : `${ICONS.home}Pulang`);
     this.set('fps', info.fps);
     this.set('prompt', info.prompt ? `<kbd>E</kbd>${info.prompt}` : '');
     this.hud.prompt.hidden = !info.prompt || !!this.panel;
-    this.hud.fast.hidden = !info.fast;
-    this.set('fastday', sim.dateText(s.day));
+    this.hud.fast.hidden = !info.fast && !info.wait;
+    this.set('fastday', info.wait ? `Menunggu sampai ${clockText((info.wait % 1) * 24)}` : sim.dateText(s.day));
     const todos = s.doors.map((d) => [d, todo(s, d)] as const).filter(([, t]) => t);
-    this.set('todo', buildCard(s, this.host.now()) + todos.slice(0, 4).map(([d, t]) => `<button data-do="door" data-v="${d.id}"><b>${d.name}</b>${t}</button>`).join('')
-      + (todos.length > 4 ? `<button data-do="book">${todos.length - 4} pintu lain perlu dilihat</button>` : '') + guestCards(s));
+    const list = buildCard(s, this.host.now()) + todos.slice(0, 3).map(([d, t]) => `<button class="line alert" data-do="door" data-v="${d.id}"><b>${d.name}</b><small>${t}</small></button>`).join('')
+      + (todos.length > 3 ? `<button class="line more" data-do="book"><b>${todos.length - 3} pintu lain perlu dilihat</b></button>` : '') + guestCards(s, todos.length ? 3 : 5);
+    this.set('todo', list);
+    this.hud.todo.hidden = !list;
   }
   /** Nama dan isi pikiran di atas kepala calon penyewa. */
   labels(list: { id: number; name: string; text: string; kind: string; left: number; top: number; far: number }[]) {
@@ -230,10 +242,11 @@ export class UI {
       case 'report': return reportView(s, p.report);
       case 'home': return `<h2>Rumah Pak Juned</h2><p>Dari sini satu hari berlalu dalam ${economy.secondsPerDayFast} detik. Pilih kejadian yang menghentikan percepatan.</p>
         ${stops(s)}<div class="row"><button class="main" data-do="fast">Percepat waktu</button></div>`;
+      case 'wait': return waitView(s);
       case 'pause': return `<h2>Jeda</h2><p>Permainan tersimpan otomatis di browser ini.</p>
         <h3>Kontrol</h3><table><tbody>
-        ${[['Berjalan', 'W A S D atau panah'], ['Berlari', 'Shift'], ['Memutar kamera', 'Tahan klik lalu geser mouse'], ['Zoom', 'Roda mouse'], ['Mengetuk pintu, bicara, memeriksa', 'E'], ['Memilih kalimat saat ngobrol', '1 sampai 9'], ['Buku sewa', 'B'], ['Toko perabot', 'T'], ['Membangun', 'Klik lahan kosong'], ['Peta Jakarta', 'M'], ['Pulang atau ke kontrakan', 'H'], ['Jeda', 'Esc']].map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
-        </tbody></table>${choices('Grafis', 'grafis', ['otomatis', 'tinggi', 'sedang', 'rendah'], this.host.options().grafis)}${choices('Cuaca', 'cuaca', ['otomatis', 'hujan', 'cerah'], this.host.options().cuaca)}${choices('Angka fps', 'fps', ['sembunyi', 'tampil'], this.host.options().fps)}
+        ${[['Berjalan', 'W A S D atau panah'], ['Berlari', 'Shift'], ['Memutar kamera', 'Tahan klik lalu geser mouse'], ['Zoom', 'Roda mouse'], ['Ganti kamera: biasa, isometrik, sinematik', 'C'], ['Mengetuk pintu, bicara, memeriksa', 'E'], ['Memilih kalimat saat ngobrol', '1 sampai 9'], ['Buku sewa', 'B'], ['Menunggu', 'N'], ['Toko perabot', 'T'], ['Membangun', 'Klik lahan kosong'], ['Peta Jakarta', 'M'], ['Pulang atau ke kontrakan', 'H'], ['Jeda', 'Esc']].map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
+        </tbody></table>${choices('Kecepatan jam', 'jam', ['normal', 'sedang', 'cepat'], this.host.options().jam)}<p class="soft">Normal sama dengan jam sungguhan. Sedang: satu hari 48 menit. Cepat: satu hari 4 menit.</p>${choices('Grafis', 'grafis', ['otomatis', 'ultra', 'tinggi', 'sedang', 'rendah'], this.host.options().grafis)}${choices('Cuaca', 'cuaca', ['otomatis', 'cerah', 'berawan', 'gerimis', 'hujan'], this.host.options().cuaca)}${choices('Kamera', 'kamera', ['biasa', 'isometrik', 'sinematik'], this.host.options().kamera)}${this.host.options().karakter ? choices('Tampilan karakter (debug)', 'karakter', VIEWS, this.host.options().karakter) + choices('Karakter yang disorot', 'sorot', ['semua', 'Pak Juned', 'penyewa', 'tukang', 'warga'], this.host.options().sorot) : ''}${choices('Suara lingkungan', 'suara', ['nyala', 'mati'], this.host.options().suara)}${choices('Angka fps', 'fps', ['sembunyi', 'tampil'], this.host.options().fps)}
         <h3>Yang menghentikan percepatan</h3>${stops(s)}
         <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>`;
       case 'broke': return `<h2>Kas masih minus</h2><p>Sudah dua bulan sejak pinjaman koperasi dan kas masih ${rupiah(s.cash)}. Jual fasilitas untuk menutupnya, atau ulangi dari akhir bulan terakhir yang aman.</p>
@@ -290,8 +303,11 @@ export class UI {
       case 'evidence': note(sim.findEvidence(s, id)); break;
       case 'door': this.host.fast(false); return this.open({ kind: 'door', id: +v, at: false });
       case 'travel': this.host.fast(false); return this.host.travel();
+      case 'wait': this.host.fast(false); return this.open({ kind: 'wait' });
+      case 'waitto': this.close(); if (!this.panel) this.host.wait(+v); return;
       case 'fast': this.panel = null; this.layer.innerHTML = ''; return this.host.fast(true);
-      case 'option': { const [k, o] = v.split(':'); this.host.setOption(k as 'grafis' | 'cuaca' | 'fps', o); return this.render(); }
+      case 'option': { const [k, o] = v.split(':'); this.host.setOption(k as OptionKey, o); return this.render(); }
+      case 'view': return this.host.setOption('kamera', 'biasa');
       case 'stopfast': return this.host.fast(false);
       case 'question': if (guest) talkWith.ask(s, guest, v as QuestionId); break;
       case 'papers': if (guest) talkWith.askPapers(guest); break;
@@ -357,6 +373,15 @@ function choices(title: string, key: string, list: string[], now: string) {
   return `<h3>${title}</h3><div class="seg">${list.map((o) => `<button data-do="option" data-v="${key}:${o}" aria-pressed="${o === now}">${o[0].toUpperCase()}${o.slice(1)}</button>`).join('')}</div>`;
 }
 
+/** Pilihan menunggu. Jam berjalan normal, jadi pemain melompati waktu kosong dari sini. */
+function waitView(s: GameState) {
+  const now = s.day + s.hour / 24, at = (h: number) => (s.hour < h ? s.day : s.day + 1) + h / 24, guest = sim.nextArrival(s);
+  const list: [string, number][] = [['Satu jam', now + 1 / 24], ['Sampai pagi', at(7)], ['Sampai sore', at(16)]];
+  if (guest) list.unshift(['Sampai calon berikutnya datang', s.day + (guest + 0.01) / 24]);
+  return `<h2>Tunggu</h2><p>Sekarang jam ${clockText(s.hour)}. Satu jam lewat dalam satu detik, dan kamu bisa berhenti kapan saja.</p>
+    <div class="waits">${list.map(([t, to]) => `<button data-do="waitto" data-v="${to}"><b>${t}</b><span>${Math.floor(to) > s.day ? 'Besok jam' : 'Jam'} ${clockText((to % 1) * 24)}</span></button>`).join('')}</div>
+    <h3>Berhenti lebih awal kalau</h3>${stops(s)}<p class="soft">Mau melewati banyak hari sekaligus? Masuk ke rumah Pak Juned.</p>`;
+}
 function stops(s: GameState) {
   return ([['jatuh_tempo', 'Sewa jatuh tempo'], ['calon', 'Calon penyewa datang'], ['kerusakan', 'Ada kerusakan'], ['kabur', 'Penyewa kabur']] as const)
     .map(([k, t]) => `<label class="check"><input type="checkbox" data-stop="${k}" ${s.stopOn[k] ? 'checked' : ''}>${t}</label>`).join('');

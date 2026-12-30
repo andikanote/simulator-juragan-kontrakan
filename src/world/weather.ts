@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { U } from './materials';
 
-export type WeatherMode = 'otomatis' | 'hujan' | 'cerah';
+export type WeatherMode = 'otomatis' | 'cerah' | 'berawan' | 'gerimis' | 'hujan';
+/** Awan, hujan, dan angin yang dituju tiap cuaca. */
+const STATES: Record<Exclude<WeatherMode, 'otomatis'>, [number, number, number]> = { cerah: [0.12, 0, 0.3], berawan: [0.72, 0, 0.5], gerimis: [0.86, 0.36, 0.55], hujan: [1, 1, 1] };
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
 /** Hujan sore, sekitar dua dari lima hari. Hari pertama selalu hujan supaya langsung terlihat. */
@@ -11,15 +13,27 @@ export function rainAt(day: number, hour: number): number {
   return THREE.MathUtils.smoothstep(hour, start, start + 0.6) * (1 - THREE.MathUtils.smoothstep(hour, start + length - 0.7, start + length));
 }
 
+/** Awan mendahului hujan dan bertahan sebentar sesudahnya. Sebagian hari hanya mendung atau gerimis. */
+export function skyAt(day: number, hour: number): { cloud: number; rain: number } {
+  const strength = day === 1 ? 1 : hash(day + 83) > 0.45 ? 1 : 0.38, rain = rainAt(day, hour) * strength;
+  const near = Math.max(rainAt(day, Math.min(23.9, hour + 0.9)), rainAt(day, Math.max(0, hour - 0.8)), rainAt(day, hour));
+  const drift = Math.max(0, hash(day + 11) - 0.45) * 1.3 * (0.6 + 0.4 * Math.sin(hour * 0.9 + day));
+  return { cloud: Math.min(1, Math.max(0.1 + drift, near * (0.7 + strength * 0.3))), rain };
+}
+
 /** Garis hujan yang mengikuti kamera, digambar dalam satu draw call. */
 export class Weather {
   mode: WeatherMode = 'otomatis';
-  rain = 0;
+  rain = 0; cloud = 0.12; wind = 0.3;
+  /** Kekuatan kilat sesaat, dan saat guntur sesudahnya. */
+  flash = 0;
+  onThunder?: (delay: number) => void;
+  private nextFlash = 9; private windTime = 0; private lean = 0;
   readonly drops: THREE.LineSegments;
   private mat: THREE.ShaderMaterial;
 
   constructor(scene: THREE.Scene) {
-    const n = 2600, pos = new Float32Array(n * 6), end = new Float32Array(n * 2), seed = new Float32Array(n * 2);
+    const n = 4200, pos = new Float32Array(n * 6), end = new Float32Array(n * 2), seed = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       const p = [Math.random(), Math.random(), Math.random()], s = Math.random();
       pos.set([...p, ...p], i * 6); end.set([0, 1], i * 2); seed.set([s, s], i * 2);
@@ -29,13 +43,13 @@ export class Weather {
     g.setAttribute('end', new THREE.BufferAttribute(end, 1));
     g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uRain: U.uRain, uColor: { value: new THREE.Color() } },
-      vertexShader: `attribute float end, seed; uniform float uTime, uRain; varying float vA;
+      transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uRain: U.uRain, uColor: { value: new THREE.Color() }, uLean: { value: 1.2 }, uShift: { value: 0 } },
+      vertexShader: `attribute float end, seed; uniform float uTime, uRain, uLean, uShift; varying float vA;
         void main() {
           vec3 box = vec3(30.0, 15.0, 30.0), base = cameraPosition - box * vec3(0.5, 0.45, 0.5);
-          vec3 p = position * box; p.y -= uTime * (13.0 + seed * 5.0); p.x += uTime * 1.2;
+          vec3 p = position * box; p.y -= uTime * (13.0 + seed * 5.0); p.x += uShift;
           p = base + mod(p - base, box);
-          p += vec3(-0.05, 0.55, 0.0) * end * (0.7 + seed * 0.5);
+          p += vec3(-0.036 * uLean, 0.55, 0.0) * end * (0.7 + seed * 0.5);
           vA = (seed < uRain ? 1.0 : 0.0) * (0.35 + 0.65 * (1.0 - end)) * step(0.0, p.y);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
@@ -48,16 +62,34 @@ export class Weather {
   }
 
   update(dt: number, day: number, hour: number, light: THREE.Color) {
-    const target = this.mode === 'hujan' ? 1 : this.mode === 'cerah' ? 0 : rainAt(day, hour);
-    this.rain = THREE.MathUtils.damp(this.rain, target, 0.9, dt);
-    // Aspal cepat basah, lalu kering pelan-pelan setelah hujan berhenti.
-    const wet = U.uWet.value;
-    U.uWet.value = THREE.MathUtils.clamp(wet + (this.rain > 0.1 ? dt * 0.22 * this.rain : -dt * 0.018), 0, 1);
-    U.uRain.value = this.rain;
+    const auto = skyAt(day, hour), [cloud, rain, wind] = this.mode === 'otomatis' ? [auto.cloud, auto.rain, 0.25 + auto.cloud * 0.25 + auto.rain * 0.5] : STATES[this.mode];
+    this.cloud = THREE.MathUtils.damp(this.cloud, cloud, 0.45, dt);
+    // Hujan baru turun setelah langit cukup mendung.
+    this.rain = THREE.MathUtils.damp(this.rain, rain * THREE.MathUtils.smoothstep(this.cloud, 0.35, 0.75), rain > this.rain ? 0.5 : 0.35, dt);
+    if (rain === 0 && this.rain < 0.004) this.rain = 0;
+    this.wind = THREE.MathUtils.damp(this.wind, wind, 0.4, dt);
+    this.windTime += dt;
+    const turn = 0.45 + Math.sin(this.windTime * 0.05) * 0.5;
+    U.uWind.value.set(Math.cos(turn) * this.wind, this.windTime, Math.sin(turn) * this.wind);
+    // Permukaan basah dulu, lalu genangan terisi. Setelah reda permukaan mengering lebih dulu daripada genangan.
+    const sunny = (1 - this.cloud * 0.6) * (1 - U.uNight.value * 0.5), raining = this.rain > 0.06;
+    U.uWet.value = THREE.MathUtils.clamp(U.uWet.value + dt * (raining ? 0.05 + 0.16 * this.rain : -0.02 * sunny), 0, 1);
+    const full = Math.min(1, this.rain * 1.6);
+    U.uPool.value = THREE.MathUtils.clamp(U.uPool.value + dt * (raining && U.uWet.value > 0.35 && U.uPool.value < full ? 0.012 + 0.07 * this.rain : raining ? 0 : -0.011 * sunny), 0, 1);
+    U.uRain.value = this.rain; U.uCloud.value = this.cloud;
+    // Kilat jarang-jarang, hanya saat hujan deras.
+    this.flash = Math.max(0, this.flash - dt * 5);
+    if (this.rain > 0.8 && (this.nextFlash -= dt) < 0) { this.nextFlash = 14 + Math.random() * 30; this.flash = 0.8; this.onThunder?.(0.8 + Math.random() * 2.5); }
+    // Kemiringan hujan ikut angin. Berubah pelan supaya garisnya tidak melompat.
+    this.lean += U.uWind.value.x * 2.6 * dt; this.mat.uniforms.uShift.value = this.lean; this.mat.uniforms.uLean.value = U.uWind.value.x * 2.6;
     U.uTime.value += dt;
     this.drops.visible = this.rain > 0.02;
     this.mat.uniforms.uColor.value.copy(light).lerp(new THREE.Color('#ffffff'), 0.35);
   }
   /** Langsung basah, dipakai di layar judul dan saat memuat simpanan. */
-  settle(day: number, hour: number) { this.rain = rainAt(day, hour); U.uWet.value = this.rain > 0.1 ? 1 : 0; }
+  settle(day: number, hour: number) {
+    const s = this.mode === 'otomatis' ? skyAt(day, hour) : { cloud: STATES[this.mode][0], rain: STATES[this.mode][1] };
+    this.rain = s.rain; this.cloud = s.cloud;
+    U.uWet.value = this.rain > 0.06 ? 1 : 0; U.uPool.value = this.rain > 0.06 ? Math.min(1, this.rain * 1.6) : 0;
+  }
 }

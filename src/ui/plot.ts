@@ -24,7 +24,7 @@ export function plotView(s: GameState, plot: number, design: DesignId, now: numb
       <div class="meter" role="progressbar" aria-valuenow="${Math.floor(p * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="Kemajuan pembangunan"><i style="width:${p * 100}%"></i></div>
       <p class="ahead"><b>${Math.floor(p * 100)}%</b><span>Kira-kira ${left} hari lagi</span></p>
       <ol class="phases">${PHASES.map((x, i) => `<li class="${i < ph ? 'past' : ''}" ${i === ph ? 'aria-current="step"' : ''}><b>${x.name}</b><span>${i < ph ? 'Selesai' : i === ph ? x.text : `Menunggu. ${x.load}.`}</span></li>`).join('')}</ol>
-      <p class="soft">Tukang bekerja jam 07.00 sampai 17.00. Material diantar di awal tiap tahap. Mau cepat, percepat waktu dari rumah.</p>`;
+      <p class="soft">Tukang bekerja jam 07:00 sampai 17:00. Material diantar di awal tiap tahap. Mau cepat, percepat waktu dari rumah.</p>`;
   }
   const best = advised(s, plot), block = buildBlocker(s, plot, design), d = DESIGNS[design], n = doorCount(plot, design), cost = buildCost(plot, design), other = activeBuild(s);
   const need = (ok: boolean, label: string, have: string) => `<li class="${ok ? 'ok' : ''}"><b>${label}</b><span>${have}</span></li>`;
@@ -43,5 +43,5 @@ export function buildCard(s: GameState, now: number): string {
   const b = activeBuild(s);
   if (!b) return '';
   const p = progress(b, now), d = DESIGNS[b.design];
-  return `<button class="project" data-do="plot" data-v="${b.plot}"><b>${d.name}</b><small>${PHASES[phaseAt(p)].name}, ${Math.max(1, Math.ceil(d.days * (1 - p)))} hari lagi</small><span class="meter"><i style="width:${Math.floor(p * 100)}%"></i></span></button>`;
+  return `<button class="line project" data-do="plot" data-v="${b.plot}"><b>${d.name}</b><small>${PHASES[phaseAt(p)].name}</small><em>${Math.max(1, Math.ceil(d.days * (1 - p)))} hari lagi</em><span class="meter"><i style="width:${Math.floor(p * 100)}%"></i></span></button>`;
 }

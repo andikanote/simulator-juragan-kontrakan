@@ -4,9 +4,9 @@ import { U } from './materials';
 // jam, puncak langit, kaki langit, matahari, kuat matahari, kuat langit
 type Key = [number, string, string, string, number, number];
 const KEYS: Key[] = [
-  [0, '#0d1530', '#2d2c44', '#7f97d6', 0.4, 0.58], [4.6, '#141d3d', '#4a3a4c', '#7f97d6', 0.4, 0.6], [6, '#5d7fae', '#ffa45c', '#ff9a4d', 2.4, 0.95],
-  [8, '#5c9ccf', '#f6d3a4', '#ffdca8', 3.6, 1.35], [12.5, '#4a90cc', '#cfe0e6', '#fff0d8', 4, 1.6], [15, '#5a8fc0', '#ffd092', '#ffd298', 3.7, 1.35],
-  [16.6, '#6484b8', '#ffb468', '#ffae66', 3.4, 1.25], [17.9, '#54568c', '#ff8a45', '#ff8440', 2.5, 1.05], [18.8, '#262f5e', '#8a5560', '#8d90cc', 0.45, 0.75], [20, '#121b3e', '#3a3550', '#7f97d6', 0.4, 0.62], [24, '#0d1530', '#2d2c44', '#7f97d6', 0.4, 0.58],
+  [0, '#0a1022', '#232637', '#8fa6d8', 0.32, 0.42], [4.7, '#10182f', '#3a3644', '#8fa6d8', 0.32, 0.45], [5.6, '#48638f', '#e8b08a', '#ffb27a', 0.7, 0.8], [6.6, '#6f93b8', '#f2d9b8', '#ffd2a0', 2.6, 1.05],
+  [8.5, '#5b93c4', '#dfe6e4', '#ffeccf', 4.2, 1.3], [12.5, '#3f82c0', '#c9dbe4', '#fff6ea', 5.2, 1.5], [15, '#5089bd', '#e2dcc8', '#ffe9c6', 4.6, 1.35],
+  [16.5, '#4f80b8', '#efd2ab', '#ffca8c', 4.4, 1.15], [17.4, '#4c6ea6', '#f3b886', '#ffa862', 3.7, 1.0], [18.05, '#46588a', '#ee9a6a', '#ff9458', 1.6, 0.9], [18.6, '#2a3c6c', '#8a6f7c', '#93a0d0', 0.4, 0.78], [19.6, '#121c3a', '#343650', '#8fa6d8', 0.32, 0.52], [24, '#0a1022', '#232637', '#8fa6d8', 0.32, 0.42],
 ];
 const tmp = new THREE.Color();
 
@@ -17,6 +17,8 @@ export class Sky {
   readonly sun = new THREE.DirectionalLight('#fff', 3);
   readonly hemi = new THREE.HemisphereLight('#fff', '#8a6a4c', 1);
   readonly dome: THREE.Mesh;
+  /** Kilat sesaat saat hujan deras. */
+  readonly flash = { value: 0 };
   private shadowHour = -9;
 
   constructor(private scene: THREE.Scene) {
@@ -24,27 +26,29 @@ export class Sky {
     s.castShadow = true;
     s.shadow.mapSize.set(2048, 2048);
     Object.assign(s.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 10, far: 170 });
-    s.shadow.normalBias = 0.09; s.shadow.bias = -0.0004;
+    s.shadow.radius = 1.6; s.shadow.normalBias = 0.09; s.shadow.bias = -0.0004;
     s.target.position.set(0, 0, 8);
-    scene.fog = new THREE.Fog('#fff', 45, 190);
+    scene.fog = new THREE.Fog('#fff', 55, 230);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(230, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: this.top }, horizon: { value: this.horizon }, dir: { value: this.dir }, glow: { value: new THREE.Color() }, uTime: U.uTime, uRain: U.uRain, uNight: U.uNight },
+      uniforms: { top: { value: this.top }, horizon: { value: this.horizon }, dir: { value: this.dir }, glow: { value: new THREE.Color() }, uTime: U.uTime, uRain: U.uRain, uNight: U.uNight, uCloud: U.uCloud, uFlash: this.flash },
       vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vDir; uniform vec3 top, horizon, dir, glow; uniform float uTime, uRain, uNight;
+      fragmentShader: `varying vec3 vDir; uniform vec3 top, horizon, dir, glow; uniform float uTime, uRain, uNight, uCloud, uFlash;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
         void main() {
           vec3 d = normalize(vDir); float y = max(d.y, 0.0);
-          vec3 c = mix(horizon, top, pow(smoothstep(0.0, 0.75, y), 0.62));
+          vec3 c = mix(horizon, top, pow(smoothstep(-0.02, 0.6, y), 0.55));
           float s = max(dot(d, dir), 0.0);
-          c += glow * (pow(s, 6.0) * 0.22 + pow(s, 60.0) * 0.5) * (1.0 - uRain * 0.6);
-          c += glow * smoothstep(0.9992, 0.9996, s) * 9.0 * (1.0 - uRain) * step(0.0, d.y);
+          c += glow * (pow(s, 6.0) * 0.22 + pow(s, 60.0) * 0.5) * (1.0 - uCloud * 0.85);
+          c += glow * smoothstep(0.9992, 0.9996, s) * 9.0 * (1.0 - smoothstep(0.3, 0.8, uCloud)) * step(0.0, d.y);
           vec2 p = d.xz / (y + 0.16) * 1.7 + uTime * 0.012;
           float cl = n(p) * 0.5 + n(p * 2.1 + 4.0) * 0.27 + n(p * 4.3) * 0.15 + n(p * 9.1) * 0.08;
-          float cover = smoothstep(0.52 - uRain * 0.3, 0.8 - uRain * 0.2, cl) * smoothstep(0.02, 0.2, y);
-          vec3 lit = mix(horizon * 1.12 + glow * 0.16, top * 0.75, smoothstep(0.5, 0.95, cl)) * (1.0 - uRain * 0.22);
-          c = mix(c, lit, cover * 0.85);
+          float cover = smoothstep(0.56 - uCloud * 0.56, 0.84 - uCloud * 0.5, cl) * smoothstep(0.0, 0.2, y);
+          // Tepi awan yang menghadap matahari terang, perutnya lebih gelap.
+          float edge = n(p * 2.1 + d.xz * 2.0 + dir.xz * 0.35 + 4.0) - n(p * 2.1 + 4.0);
+          vec3 lit = mix(horizon * 1.1 + glow * 0.22, mix(top, horizon, 0.45) * 0.82, smoothstep(0.45, 0.95, cl)) * (1.0 - uRain * 0.24) * (1.0 - edge * 0.25);
+          c = mix(c, lit, cover * 0.9) + uFlash * vec3(0.5, 0.55, 0.7) * (0.4 + cl);
           c += step(0.9975, h(floor(d.xz / (y + 0.3) * 160.0))) * uNight * (1.0 - cover) * smoothstep(0.1, 0.4, y) * 0.7;
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
@@ -57,27 +61,30 @@ export class Sky {
   }
 
   /** Mengembalikan true kalau bayangan perlu digambar ulang. */
-  update(hour: number, rain: number, eye: THREE.Vector3): boolean {
+  update(hour: number, rain: number, cloud: number, eye: THREE.Vector3): boolean {
     let i = 0;
     while (i < KEYS.length - 2 && hour >= KEYS[i + 1][0]) i++;
     const a = KEYS[i], b = KEYS[i + 1], t = (hour - a[0]) / (b[0] - a[0]);
     this.top.set(a[1]).lerp(tmp.set(b[1]), t);
     this.horizon.set(a[2]).lerp(tmp.set(b[2]), t);
-    // Saat hujan langit meredup, tapi jingganya tetap terasa.
-    const grey = tmp.copy(this.horizon).lerp(this.top, 0.55).multiplyScalar(0.72).clone();
-    this.top.lerp(grey, rain * 0.62); this.horizon.lerp(grey, rain * 0.28);
+    // Mendung mengurangi warna langit, hujan deras menggelapkannya.
+    const mid = tmp.copy(this.horizon).lerp(this.top, 0.5).clone(), l = mid.r * 0.25 + mid.g * 0.65 + mid.b * 0.1, grey = new THREE.Color(l * 0.95, l * 0.99, l * 1.06).lerp(mid, 0.25).multiplyScalar(0.86 - rain * 0.3);
+    this.top.lerp(grey, cloud * 0.85); this.horizon.lerp(grey, cloud * 0.62);
     this.sun.color.set(a[3]).lerp(tmp.set(b[3]), t);
     const power = a[4] + (b[4] - a[4]) * t;
     (this.dome.material as THREE.ShaderMaterial).uniforms.glow.value.copy(this.sun.color).multiplyScalar(Math.min(1, power / 2.4) * (hour > 5.4 && hour < 18.6 ? 1 : 0.12));
-    this.sun.intensity = power * (1 - rain * 0.55);
-    this.hemi.color.copy(this.top).lerp(this.horizon, 0.4).lerp(tmp.set('#e8e4ee').multiplyScalar(0.35 + 0.65 * Math.min(1, power / 2.4)), 0.45);
-    this.hemi.groundColor.copy(this.horizon).multiplyScalar(0.42);
-    this.hemi.intensity = (a[5] + (b[5] - a[5]) * t) * 1.75;
-    this.scene.fog!.color.copy(this.horizon).lerp(this.top, 0.25);
-    U.uSkyRefl.value.copy(this.horizon).lerp(this.top, 0.35);
-    U.uNight.value = 1 - THREE.MathUtils.smoothstep(hour, 5, 6.4) * (1 - THREE.MathUtils.smoothstep(hour, 16.9, 18.4) * 1) ;
+    this.sun.color.lerp(tmp.set('#e4e8ee'), cloud * 0.6);
+    this.sun.intensity = power * (1 - cloud * 0.78) + this.flash.value * 3;
+    // Langit memberi bayangan yang lebih sejuk, dan tanah yang kena matahari memantulkan cahaya hangat ke atas.
+    const day01 = Math.min(1, power / 2.4), high = Math.max(0, this.dir.y);
+    this.hemi.color.copy(this.top).lerp(this.horizon, 0.3).lerp(tmp.set('#dfe6f2').multiplyScalar(0.3 + 0.7 * day01), 0.42);
+    this.hemi.groundColor.copy(this.horizon).multiplyScalar(0.2).add(tmp.copy(this.sun.color).multiply(new THREE.Color('#b59f86')).multiplyScalar(this.sun.intensity * (0.05 + high * 0.1)));
+    this.hemi.intensity = (a[5] + (b[5] - a[5]) * t) * (1.6 + cloud * 0.35) * (1 - rain * 0.12) + this.flash.value;
+    this.scene.fog!.color.copy(this.horizon).lerp(this.top, 0.3);
+    U.uSkyRefl.value.copy(this.horizon).lerp(this.top, 0.25); U.uSkyTop.value.copy(this.top); U.uGround.value.copy(this.hemi.groundColor).multiplyScalar(0.8);
+    U.uNight.value = 1 - THREE.MathUtils.smoothstep(hour, 5, 6.4) * (1 - THREE.MathUtils.smoothstep(hour, 17.3, 18.9));
     this.dome.position.set(eye.x, 0, eye.z);
-    if (Math.abs(hour - this.shadowHour) < 0.1) return false;
+    if (Math.abs(hour - this.shadowHour) < 0.05) return false;
     this.shadowHour = hour;
     // Pagi dari kanan depan, sore terbenam di belakang deret pintu.
     const day = hour > 5.5 && hour < 18.6 ? (hour - 5.5) / 13.1 : 0.4;

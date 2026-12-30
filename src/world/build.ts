@@ -26,15 +26,23 @@ export function boxGeo(x: number, y: number, z: number, w: number, h: number, d:
 
 /** Kumpulkan banyak kotak menjadi satu mesh per material, supaya seluruh kampung hanya belasan draw call. */
 export class Builder {
-  private parts = new Map<Layer, THREE.BufferGeometry[]>();
+  private parts = new Map<string, THREE.BufferGeometry[]>();
   private layer: Layer = 'plain';
   readonly colliders: Collider[] = [];
   /** Pilih material untuk bentuk-bentuk berikutnya. */
   use(layer: Layer) { this.layer = layer; return this; }
+  /** Benda di luar jangkauan pemain masuk mesh terpisah menurut arahnya, supaya bisa dilewati saat tidak terlihat dan tidak menggambar bayangan. */
   private push(g: THREE.BufferGeometry, layer = this.layer) {
-    if (!this.parts.has(layer)) this.parts.set(layer, []);
-    this.parts.get(layer)!.push(g);
+    let key: string = layer;
+    if (this.split) {
+      g.computeBoundingBox();
+      const c = g.boundingBox!.getCenter(new THREE.Vector3()), wide = g.boundingBox!.max.x - g.boundingBox!.min.x > 60;
+      if (!wide && (Math.abs(c.x) > 47 || c.z < -39 || c.z > 47)) key += c.z < -39 ? (c.x < -20 ? '*a' : c.x > 20 ? '*b' : '*c') : c.x < -47 ? '*d' : c.x > 47 ? '*e' : '*f';
+    }
+    if (!this.parts.has(key)) this.parts.set(key, []);
+    this.parts.get(key)!.push(g);
   }
+  constructor(private split = false) {}
   /** y adalah dasar kotak, bukan titik tengah. */
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: THREE.ColorRepresentation, o?: BoxOpts) {
     this.push(boxGeo(x, y + h / 2, z, w, h, d, color, o));
@@ -68,33 +76,6 @@ export class Builder {
     this.use('plaster').add(tri, wall);
     return this.use(keep);
   }
-  tree(x: number, z: number, s = 1, y = 0) {
-    const keep = this.layer;
-    this.use('wood');
-    this.add(new THREE.CylinderGeometry(0.13 * s, 0.22 * s, 2.4 * s, 7).translate(x, y + 1.2 * s, z), '#7a5a40');
-    this.box(x + 0.35 * s, y + 1.7 * s, z, 0.12 * s, 1 * s, 0.12 * s, '#7a5a40', { rz: -0.7 });
-    this.use('foliage');
-    // Rimbun dari banyak gumpalan kecil, makin ke atas makin terang.
-    const greens = ['#3c6b2b', '#4a7f33', '#5c9440', '#73a94c'];
-    for (let i = 0; i < 22; i++) {
-      const a = i * 2.4, lift = i / 22, r = Math.sqrt(1 - Math.abs(lift - 0.35)) * 1.25 * (0.55 + ((i * 7) % 5) * 0.11);
-      const g = new THREE.IcosahedronGeometry((0.62 + ((i * 3) % 4) * 0.09) * s, 1);
-      const p = g.attributes.position;
-      for (let k = 0; k < p.count; k++) { const n = 1 + Math.sin(p.getX(k) * 9 / s + i) * Math.sin(p.getY(k) * 11 / s) * 0.16; p.setXYZ(k, p.getX(k) * n, p.getY(k) * n * 0.8, p.getZ(k) * n); }
-      this.add(g.translate(x + Math.cos(a) * r * s, y + (2.2 + lift * 2) * s, z + Math.sin(a) * r * s), greens[Math.min(3, Math.floor(lift * 3 + (i % 2)))]);
-    }
-    return this.use(keep);
-  }
-  plant(x: number, z: number, s = 1) {
-    const keep = this.layer;
-    this.use('plaster').add(new THREE.CylinderGeometry(0.24 * s, 0.17 * s, 0.36 * s, 9).translate(x, 0.18 * s, z), '#b0573a');
-    this.use('foliage');
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4, tilt = 0.35 + (i % 3) * 0.28;
-      this.add(new THREE.ConeGeometry(0.1 * s, 0.75 * s, 4).translate(0, 0.38 * s, 0).rotateX(tilt).rotateY(a).translate(x, 0.33 * s, z), ['#4a8534', '#63a043', '#3a702b'][i % 3]);
-    }
-    return this.use(keep);
-  }
   /** Satu mesh dengan satu material, untuk benda kecil yang bergerak atau disembunyikan. */
   mesh(material: THREE.Material) {
     const m = new THREE.Mesh(mergeGeometries([...this.parts.values()].flat())!, material);
@@ -103,18 +84,19 @@ export class Builder {
     return m;
   }
   /** Satu mesh per material. Tekstur dipetakan menurut posisi dunia, jadi ukurannya sama di semua benda. */
-  meshes(mats: Record<Layer, THREE.Material>): Map<Layer, THREE.Mesh> {
-    const out = new Map<Layer, THREE.Mesh>();
-    for (const [layer, list] of this.parts) {
+  meshes(mats: Record<Layer, THREE.Material>): Map<string, THREE.Mesh> {
+    const out = new Map<string, THREE.Mesh>();
+    for (const [key, list] of this.parts) {
+      const layer = key.split('*')[0] as Layer, far = key !== layer;
       const g = mergeGeometries(list)!;
       const size = TILE_SIZE[layer];
       if (size) worldUv(g, size);
       const m = new THREE.Mesh(g, mats[layer]);
-      m.castShadow = !['asphalt', 'paving', 'water', 'glow', 'tower'].includes(layer);
+      m.castShadow = !far && !['asphalt', 'paving', 'water', 'glow', 'tower'].includes(layer);
       m.receiveShadow = layer !== 'glow' && layer !== 'tower';
       m.matrixAutoUpdate = false;
-      m.name = layer;
-      out.set(layer, m);
+      m.name = key;
+      out.set(key, m);
     }
     return out;
   }
@@ -167,8 +149,21 @@ export function sign(lines: string[], o: SignOpts): THREE.Mesh {
   return m;
 }
 
-/** Motor baru di depan kamar, bukti untuk alasan palsu. */
-export function parkedBikeProps(b: Builder, x: number, z: number) {
-  for (const dz of [-0.55, 0.55]) b.add(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12).rotateZ(Math.PI / 2).translate(x, 0.3, z + dz), '#18181b');
-  b.box(x, 0.38, z - 0.1, 0.28, 0.42, 1, '#e03a2f').box(x, 0.8, z - 0.25, 0.3, 0.1, 0.72, '#dfe9ee').box(x, 0.5, z + 0.45, 0.24, 0.6, 0.2, '#e03a2f').box(x, 1.08, z + 0.45, 0.62, 0.05, 0.06, '#202226');
+/** Motor bebek yang diparkir, menghadap +z. */
+export function bike(b: Builder, x: number, z: number, color: string, seat = '#1c1d20') {
+  const side = (pts: [number, number][], w: number, c: string) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, y]) => new THREE.Vector2(a, y))), { depth: w - 0.06, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, steps: 1 });
+    b.add(g.translate(0, 0, -(w - 0.06) / 2).rotateY(-Math.PI / 2).translate(x, 0, z), c);
+  };
+  const cyl = (r: number, h: number, y: number, dz: number, c: string, n = 14, dx = 0) => b.add(new THREE.CylinderGeometry(r, r, h, n).rotateZ(Math.PI / 2).translate(x + dx, y, z + dz), c);
+  for (const dz of [-0.6, 0.62]) { b.add(new THREE.TorusGeometry(0.235, 0.05, 7, 18).rotateY(Math.PI / 2).translate(x, 0.285, z + dz), '#17181a'); cyl(0.195, 0.02, 0.285, dz, '#35383a'); cyl(0.05, 0.12, 0.285, dz, '#9aa0a3', 8); }
+  side([[-0.86, 0.66], [-0.3, 0.47], [0.12, 0.36], [0.3, 0.44], [0.2, 0.55], [-0.12, 0.72], [-0.82, 0.82]], 0.24, color);
+  side([[0.3, 0.4], [0.42, 0.38], [0.5, 0.92], [0.36, 1.0]], 0.34, color); side([[0.42, 0.56], [0.86, 0.5], [0.84, 0.56], [0.46, 0.64]], 0.13, color);
+  side([[-0.84, 0.82], [-0.14, 0.74], [-0.08, 0.8], [-0.42, 0.87], [-0.84, 0.92]], 0.25, seat);
+  b.box(x, 0.26, z - 0.1, 0.2, 0.22, 0.34, '#5d6164').box(x + 0.15, 0.3, z - 0.5, 0.07, 0.08, 0.62, '#8f9497', { rx: 0.14 });
+  b.add(new THREE.CylinderGeometry(0.014, 0.014, 0.66, 6).rotateZ(Math.PI / 2).translate(x, 1.04, z + 0.36), '#2a2b2d').add(new THREE.SphereGeometry(0.085, 10, 7).scale(1, 0.85, 0.6).translate(x, 0.92, z + 0.47), '#e9ecec').add(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 6).rotateX(-0.35).translate(x, 0.58, z + 0.52), '#8c9194');
+  for (const s of [-1, 1]) b.add(new THREE.CylinderGeometry(0.007, 0.007, 0.2, 4).rotateZ(-s * 0.5).translate(x + s * 0.27, 1.13, z + 0.38), '#222').add(new THREE.SphereGeometry(0.05, 8, 5).scale(1.2, 0.8, 0.25).translate(x + s * 0.32, 1.23, z + 0.38), '#2b3034');
+  b.box(x, 0.74, z - 0.88, 0.16, 0.08, 0.04, '#8e1a14').box(x, 0.56, z - 0.9, 0.24, 0.11, 0.015, '#e8e6df', { rx: 0.2 });
 }
+/** Motor baru di depan kamar, bukti untuk alasan palsu. */
+export const parkedBikeProps = (b: Builder, x: number, z: number) => bike(b, x, z, '#b3261d', '#2a2c30');

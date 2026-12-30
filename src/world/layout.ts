@@ -35,7 +35,19 @@ export function spotsOn(plot: number, design: DesignId, rooms: number, doors: { 
 /** Lantai yang lebih tinggi dari tanah: teras. */
 export const terraces: { x0: number; x1: number; z0: number; z1: number }[] = [{ x0: ROW.front, x1: -11.15, z0: ROW.top - 3 * ROOM_WIDTH, z1: ROW.top }];
 export const STREET = { z0: 24, z1: 33 };
-export const height = (z: number, x = 99) => (z > STREET.z0 && z < STREET.z1 ? -0.06 : terraces.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1) ? 0.14 : 0.02);
+/** Selokan terbuka di kaki tembok depan. Di gerbang, warung, dan tiap beberapa meter ada pelat penutup. */
+export const DRAIN = { z0: 20.36, z1: 20.78, y: -0.09 };
+export const drainCovered = (x: number) => Math.abs(x + 7.6) < 2.9 || (x > -19 && x < -12.6) || (x > 1.4 && x < 5) || ((x % 7) + 7) % 7 < 1.1;
+/** Tinggi tanah yang diinjak, sama dengan geometri di kampung.ts supaya kaki tidak tenggelam atau melayang. */
+export function height(z: number, x = 99): number {
+  if (z > 24.03 && z < 32.97) return Math.abs(x + 7.6) < 1.7 && ((z - 24.3) % 1.1 + 1.1) % 1.1 < 0.6 ? -0.048 : -0.06;
+  if (Math.abs(z - 23.9) < 0.125 || Math.abs(z - 33.1) < 0.125) return 0.05;
+  if (z > 20.3) return z > DRAIN.z0 && z < DRAIN.z1 && Math.abs(x) < 60 ? (drainCovered(x) ? 0.045 : DRAIN.y) : 0.02;
+  if (terraces.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1)) return 0.14;
+  if (Math.abs(x) < 20 && PLOTS.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2)) return 0.05;
+  if (Math.abs(x - 1) < 5.3 && Math.abs(z + 2.5) < 6.75) return 0.03;
+  return Math.abs(x - 1) < 4.5 && Math.abs(z - 8.4) < 2.3 ? 0.025 : Math.abs(x + 7.6) < 2.5 || Math.abs(x - 8) < 1.3 ? 0.02 : 0;
+}
 export const HOME = { x: -7.5, z: 35.4 };
 export const START = { x: -6.4, z: 13.4 };
 export const GATE_X = -7.6;

@@ -103,9 +103,16 @@ function docView(a: Applicant, d: DocId, photo: string) {
     <blockquote>${talkWith.reviewText(t)}</blockquote><p class="soft">${p.stars === null ? 'Andalkan hasil obrolan dan KTP-nya.' : `${p.owner}, pemilik kontrakan sebelumnya`}</p>`;
 }
 
+/** Jam 24 jam, 00:00 sampai 23:59. */
+export const clockText = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const STAGE = { lihat: 'melihat kamar', cari: 'mencari Bapak', bicara: 'menunggu jawaban' };
-/** Kartu kecil di kiri layar untuk tiap calon. */
-export const guestCards = (s: GameState) => s.applicants.map((a) => {
-  const here = sim.isAround(s, a);
-  return `<button data-do="door" data-v="${a.doorId}" class="guest ${here ? a.stage : 'away'}"><i>${a.tenant.name[0]}</i><b>${a.tenant.name}</b><small>${sim.getDoor(s, a.doorId).name}, ${here ? STAGE[a.stage] : s.day === a.arriveDay && s.hour < a.arriveHour ? 'di perjalanan' : 'kembali besok'}</small></button>`;
-}).join('');
+/** Daftar calon di kiri layar. Yang sedang tidak di tempat diringkas jadi satu baris berisi jam datangnya. */
+export function guestCards(s: GameState, room: number): string {
+  const here = s.applicants.filter((a) => sim.isAround(s, a)), rank = { cari: 0, bicara: 1, lihat: 2 };
+  here.sort((a, b) => rank[a.stage] - rank[b.stage]);
+  const out = here.slice(0, room).map((a) => `<button data-do="door" data-v="${a.doorId}" class="line guest ${a.stage}"><i>${a.tenant.name[0]}</i><b>${a.tenant.name}</b><small>${STAGE[a.stage]}</small><em>${sim.getDoor(s, a.doorId).name}</em></button>`);
+  if (here.length > room) out.push(`<button data-do="book" class="line more"><b>${here.length - room} calon lain sudah datang</b></button>`);
+  const away = s.applicants.length - here.length, next = sim.nextArrival(s);
+  if (away) out.push(`<button data-do="wait" class="line guest away"><i>${away}</i><b>Calon berikutnya</b><small>${next ? 'datang hari ini' : 'datang besok pagi'}</small><em>${clockText(next || 8)}</em></button>`);
+  return out.join('');
+}

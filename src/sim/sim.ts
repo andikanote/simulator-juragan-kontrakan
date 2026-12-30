@@ -107,6 +107,21 @@ function addApplicant(s: GameState, door: Door): Applicant {
 export const isAround = (s: GameState, a: Applicant) =>
   s.hour < 21 && (s.day > a.arriveDay ? s.hour >= 8 : s.day === a.arriveDay && s.hour >= a.arriveHour);
 
+/** Calon baru datang di jamnya sendiri, calon kemarin kembali jam 8. */
+const comesAt = (s: GameState, a: Applicant) => (a.arriveDay === s.day ? a.arriveHour : a.arriveDay < s.day ? 8 : Infinity);
+/** Jam datang calon berikutnya hari ini, 0 kalau tidak ada yang ditunggu. */
+export const nextArrival = (s: GameState) => s.applicants.map((a) => comesAt(s, a)).filter((h) => h > s.hour && h < 24).sort((a, b) => a - b)[0] ?? 0;
+
+/** Majukan jam. `arrived` benar kalau ada calon yang baru tiba di selang itu. Ganti hari diurus pemanggilnya. */
+export function advanceClock(s: GameState, hours: number): { arrived: boolean; midnight: boolean } {
+  const from = s.hour;
+  s.hour += hours;
+  const arrived = s.applicants.some((a) => comesAt(s, a) > from && comesAt(s, a) <= s.hour);
+  if (s.hour < 24) return { arrived, midnight: false };
+  s.hour -= 24;
+  return { arrived, midnight: true };
+}
+
 export function finishViewing(s: GameState, applicantId: number): { fits: boolean; text: string } | null {
   const a = s.applicants.find((x) => x.id === applicantId);
   if (!a || a.stage !== 'lihat') return null;

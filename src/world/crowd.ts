@@ -1,21 +1,23 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, boxGeo, paint } from './build';
-import { crowdShapes } from './character';
-import { GATE_X, STREET } from './layout';
+import { Builder, bike, boxGeo, paint } from './build';
+import { GATE_X, STREET, at, doorSpots } from './layout';
+import { Cats, People, type Act, type Body, type Person, type Prop } from './people';
 import type { Splash } from './splash';
 import { LAMP_2700K, U, enhance } from './materials';
 
 // Dokumen meminta 40 orang bergerak di dekat pemain; sekarang 64, 100 sosok sederhana di kejauhan, 20 kendaraan.
-export const NEAR = 64, FAR = 100, VEHICLES = 20;
+export const NEAR = 72, FAR = 80, VEHICLES = 20;
 const SPAN = 92;
 
-interface Walker { path: [number, number][]; loop: 'wrap' | 'pingpong' | 'ring' | 'stand' | 'sit'; seg: number; t: number; dir: 1 | -1; speed: number; scale: number; phase: number; x: number; z: number; rot: number }
-interface Far { x: number; z: number; v: number; phase: number }
+type Loop = 'wrap' | 'pingpong' | 'ring' | 'stand' | 'sit' | 'once';
+interface Walker { path: [number, number][]; loop: Loop; seg: number; t: number; dir: 1 | -1; speed: number; x: number; z: number; rot: number; /** Bergeser untuk menghindar. */ ox: number; oz: number; act: Act; me: Person; hours?: [number, number][]; dry?: boolean; shown: boolean; stride: number; cart?: number; seat?: number; wait: number; pause: boolean }
+interface Far { x: number; z: number; v: number; me: Person }
 interface Vehicle { kind: number; slot: number; x: number; z: number; dir: 1 | -1; v: number; max: number; len: number; active: boolean }
 
-const SHIRTS = ['#d5533f', '#3f78b5', '#e7b23c', '#5a9560', '#f1ead9', '#8b5fa0', '#35424f', '#de8a4a', '#6fb0b5', '#c7688a'];
-const PAINTS = ['#c63d32', '#f0eee8', '#39424e', '#2f6eae', '#9aa3a8', '#d9a02f'];
+const SHIRTS = ['#a2473a', '#41658c', '#c09542', '#557a57', '#d8d2c4', '#6f5480', '#39434d', '#b5774a', '#5f8f92', '#a45c72', '#7c8288', '#8a6a4a', '#c8bfae', '#2f4f46'];
+const TROUSERS = ['#2b333f', '#54473a', '#6d7075', '#23272e', '#3f4a5c', '#7a6a55'], SCARVES = ['#cfc3ae', '#5d6f7c', '#a58a94', '#3f4a45', '#8c7a5c', '#d9d5cc', '#4d3f55'];
+const PAINTS = ['#9c342b', '#dcdad3', '#39424e', '#2f5a88', '#8d9599', '#b98a34'];
 
 export const wheel = (x: number, z: number, r: number) => paint(new THREE.CylinderGeometry(r, r, 0.22, 10).rotateX(Math.PI / 2).translate(x, r, z), '#18181b');
 /** Bodi kendaraan dari siluet samping, dengan tepi membulat. */
@@ -35,13 +37,8 @@ const angkotGeo = () => mergeGeometries([
   boxGeo(-0.45, 1.38, 0, 2.3, 0.48, 1.66, '#26323b'), boxGeo(1.7, 1.33, 0, 0.1, 0.52, 1.38, '#26323b', { rz: 0.45 }), boxGeo(0, 0.82, 0, 3.6, 0.13, 1.65, '#e9c34a'), boxGeo(-0.5, 1.02, 0.83, 0.95, 1.2, 0.03, '#15191c'),
   boxGeo(1.3, 1.95, 0, 0.3, 0.2, 0.9, '#f4efe2'), boxGeo(1.88, 0.5, 0, 0.1, 0.18, 1.5, '#2a2c30'), ...wheels(1.15, 0.74, 0.32),
 ])!;
-const capsule = (r: number, len: number, x: number, y: number, z: number, tilt: number, color: string) => paint(new THREE.CapsuleGeometry(r, len, 2, 6).rotateZ(tilt).translate(x, y, z), color);
-const motorGeo = () => mergeGeometries([
-  wheel(0.66, 0, 0.3), wheel(-0.62, 0, 0.3), hull([[-0.85, 0.72], [-0.2, 0.52], [0.25, 0.42], [0.42, 0.52], [0.3, 0.64], [-0.1, 0.78], [-0.8, 0.9]], 0.26, 0.05, '#fff'), hull([[0.36, 0.45], [0.52, 0.42], [0.6, 0.98], [0.46, 1.06]], 0.3, 0.06, '#fff'),
-  boxGeo(-0.32, 0.88, 0, 0.78, 0.09, 0.24, '#1b1c1f'), boxGeo(0.46, 1.1, 0, 0.06, 0.05, 0.66, '#222'), boxGeo(-0.92, 0.66, 0, 0.05, 0.16, 0.2, '#222'),
-  capsule(0.17, 0.36, -0.2, 1.2, 0, 0.12, '#46586b'), paint(new THREE.SphereGeometry(0.17, 9, 7).translate(-0.14, 1.66, 0), '#fff'), boxGeo(0, 1.64, 0, 0.08, 0.12, 0.22, '#1a2026'),
-  ...[0.2, -0.2].flatMap((z) => [capsule(0.05, 0.42, 0.13, 1.23, z, 1.2, '#46586b'), capsule(0.075, 0.32, 0.03, 0.86, z * 0.7, 1.35, '#2d3440'), capsule(0.06, 0.3, 0.22, 0.6, z * 0.8, 0.15, '#2d3440')]),
-])!;
+/** Motor yang sama dengan yang diparkir, diputar supaya menghadap +x. Pengendaranya orang sungguhan dari people.ts. */
+const motorGeo = () => { const b = new Builder(); bike(b, 0, 0, '#ffffff'); return b.mesh(new THREE.Material()).geometry.rotateY(Math.PI / 2); };
 
 /** Seberapa padat jalan pada jam tertentu, 0-1. */
 export function rush(hour: number): number {
@@ -60,27 +57,25 @@ export class Crowd {
   private walkers: Walker[] = [];
   private far: Far[] = [];
   private vehicles: Vehicle[] = [];
-  private body; private armL; private armR; private umbrella; private blob; private lights; private carts: THREE.Object3D[] = []; private ball; private legL; private legR; private farMesh; private kinds;
+  readonly people; private cats; private riders: Person[] = []; private home: Walker[] = []; private wasHome = new Map<number, boolean>();
+  private lights; private carts: THREE.Object3D[] = []; private ball; private kinds;
   private o = new THREE.Object3D();
+  private first = true;
   private zero = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, free: (p: { x: number; z: number }) => void) {
     const cloth = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { tint: true });
     const metal = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true, wet: true });
     const inst = (g: THREE.BufferGeometry, n: number, mat: THREE.Material = cloth) => {
       const m = new THREE.InstancedMesh(g, mat, n);
-      m.receiveShadow = true;
+      m.receiveShadow = m.castShadow = true;
       m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
       return m;
     };
     const c = new THREE.Color();
-    const shape = crowdShapes();
-    this.body = inst(shape.body, NEAR);
-    this.armL = inst(shape.arm, NEAR); this.armR = inst(shape.arm.clone(), NEAR);
-    this.umbrella = inst(mergeGeometries([paint(new THREE.ConeGeometry(0.62, 0.3, 8, 1, true).translate(0.1, 2.2, 0.22), '#fff'), paint(new THREE.CylinderGeometry(0.012, 0.012, 0.95, 4).rotateX(-0.12).rotateZ(0.08).translate(0.17, 1.82, 0.3), '#333438')])!, NEAR, enhance(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { tint: true }));
-    this.blob = inst(new THREE.CircleGeometry(0.36, 12).rotateX(-Math.PI / 2), NEAR, new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.26, depthWrite: false }));
+    this.people = new People(scene, 90); this.cats = new Cats(scene, free);
     this.ball = new THREE.Mesh(paint(new THREE.IcosahedronGeometry(0.13, 1), '#f2efe6'), cloth);
     scene.add(this.ball);
     for (const [c1, c2, name] of [['#2f7fb8', '#f4d06a', 'bakso'], ['#7a4b2b', '#e8dcc0', 'kopi']] as const) {
@@ -89,134 +84,156 @@ export class Crowd {
       for (const x of [-0.35, 0.35]) for (const z of [-0.6, 0.6]) b.box(x, 1.2, z, 0.04, 0.88, 0.04, '#6d472c');
       for (const x of [-0.42, 0.42]) b.add(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 12).rotateZ(Math.PI / 2).translate(x, 0.32, 0), '#1d1d20').box(x * 0.8, 0.85, -0.95, 0.04, 0.05, 0.7, '#6d472c');
       if (name === 'bakso') b.add(new THREE.CylinderGeometry(0.2, 0.2, 0.32, 12).translate(0, 1.36, -0.3), '#b9c0c4');
-      const g = new THREE.Group(); g.add(b.mesh(metal)); g.children[0].castShadow = false;
+      const g = new THREE.Group(); g.add(b.mesh(metal)); 
       scene.add(g); this.carts.push(g);
     }
-    this.legL = inst(shape.leg, NEAR); this.legR = inst(shape.leg.clone(), NEAR);
-    for (let i = 0; i < NEAR; i++) {
-      for (const m of [this.body, this.armL, this.armR]) m.setColorAt(i, c.set(SHIRTS[(i * 7) % SHIRTS.length]));
-      this.umbrella.setColorAt(i, c.set(['#d5533f', '#26303d', '#2f6eae', '#e7b23c', '#3d8a5c'][i % 5]));
-      c.set(['#2f3947', '#5a4636', '#7b7f85', '#26303d'][i % 4]);
-      this.legL.setColorAt(i, c); this.legR.setColorAt(i, c);
-      this.walkers.push(this.makeWalker(i));
-    }
-    this.farMesh = inst(mergeGeometries([boxGeo(0, 0.85, 0, 0.44, 1.1, 0.28, '#fff'), boxGeo(0, 1.57, 0, 0.3, 0.34, 0.3, '#a8744f')])!, FAR);
+    for (let i = 0; i < NEAR; i++) this.walkers.push(this.makeWalker(i));
+    for (let i = 0; i < 3; i++) { const w = this.walker(i + 200, { path: [[0, 0]], loop: 'once' }); w.shown = false; this.home.push(w); }
     for (let i = 0; i < FAR; i++) {
-      this.farMesh.setColorAt(i, c.set(SHIRTS[(i * 3) % SHIRTS.length]));
       const side = i % 2 ? 1 : -1;
-      this.far.push({ x: side * (44 + Math.random() * 48), z: i % 4 < 2 ? 21.2 + Math.random() * 1.8 : 33.7 + Math.random() * 2, v: (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.6), phase: Math.random() * 9 });
+      this.far.push({ me: this.person(i * 3 + 7), x: side * (44 + Math.random() * 48), z: i % 4 < 2 ? 21.2 + Math.random() * 1.8 : 33.7 + Math.random() * 2, v: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.4) });
     }
 
     // Sepuluh motor, enam mobil, empat angkot. Tiap arah punya lajur motor dan lajur mobil.
     const counts = [6, 4, 10];
+    for (let i = 0; i < 10; i++) { const p = this.person(i * 5 + 3, 'pengendara'); p.act = 'naik'; p.head.set(PAINTS[(i * 3) % 6]); this.riders.push(p); }
     this.kinds = [carGeo(), angkotGeo(), motorGeo()].map((g, k) => inst(g, counts[k], metal));
     // Lampu depan dan belakang, cukup terang untuk memicu bloom dan memantul di aspal basah.
     const lens = (front: boolean, zs: number[], x: number, y: number) => zs.map((z) => paint(new THREE.SphereGeometry(0.1, 7, 5).scale(0.4, 0.8, 1).translate(x, y, z), front ? new THREE.Color(LAMP_2700K).lerp(new THREE.Color('#fff'), 0.3) : new THREE.Color('#ff1a0c')));
-    this.lights = [[1.93, -1.95, 0.76, 0.55], [1.87, -1.9, 0.76, 0.6], [0.62, -0.92, 0.86, 0]].map(([f, b, y, z], k) => inst(mergeGeometries([...lens(true, z ? [z, -z] : [0], f, y), ...lens(false, z ? [z, -z] : [0], b, y)])!, counts[k], new THREE.MeshBasicMaterial({ vertexColors: true })));
+    this.lights = [[1.93, -1.95, 0.76, 0.55], [1.87, -1.9, 0.76, 0.6], [0.52, -0.9, 0.92, 0]].map(([f, b, y, z], k) => inst(mergeGeometries([...lens(true, z ? [z, -z] : [0], f, y), ...lens(false, z ? [z, -z] : [0], b, y)])!, counts[k], new THREE.MeshBasicMaterial({ vertexColors: true })));
     counts.forEach((n, kind) => {
       for (let i = 0; i < n; i++) {
         const dir = i % 2 ? 1 : -1;
         const z = kind === 2 ? (dir > 0 ? 24.95 : 32.05) : dir > 0 ? 26.9 : 30.1;
         const spacing = kind === 2 ? 36 : 37;
         const offset = kind === 1 ? 18 : 0;
-        this.kinds[kind].setColorAt(i, c.set(kind === 1 ? '#2f86a8' : PAINTS[(i * 5 + kind) % PAINTS.length]));
+        this.kinds[kind].setColorAt(i, c.set(kind === 1 ? '#2c6f8c' : PAINTS[(i * 5 + kind) % PAINTS.length]));
         this.vehicles.push({ kind, slot: i, x: -SPAN + offset + Math.floor(i / 2) * spacing + (dir > 0 ? 0 : 9), z, dir, v: 4, max: [7, 6, 8.5][kind] * (0.9 + Math.random() * 0.2), len: kind === 2 ? 1.9 : 4, active: true });
       }
     });
   }
 
+  private person(i: number, body?: Body): Person {
+    const r = (k: number) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); }, pick = (a: string[], k: number) => new THREE.Color(a[Math.floor(r(k) * a.length)]).multiplyScalar(0.9 + r(k + 9) * 0.2);
+    const b = body ?? (['bapak', 'hijab', 'pemuda', 'mbak', 'hijab', 'pemuda', 'sarung'] as Body[])[Math.floor(r(1) * 7)];
+    return { body: b, act: 'jalan', phase: r(2), x: 0, y: 0, z: 0, rot: 0, scale: (b === 'hijab' || b === 'mbak' ? 0.89 : 0.95) + r(3) * 0.09, shirt: pick(SHIRTS, 4), bottom: b === 'sarung' ? pick(['#5a4436', '#3d4c5c', '#5c3f4a', '#3f5444'], 5) : pick(TROUSERS, 5), head: pick(SCARVES, 6), tone: 0.78 + r(7) * 0.5, propColor: pick(SHIRTS, 8), visible: true };
+  }
+  private walker(i: number, o: Partial<Walker> & { path: [number, number][]; loop: Loop; body?: Body; scale?: number; prop?: Prop }): Walker {
+    const me = this.person(i, o.body);
+    if (o.scale) me.scale = o.scale;
+    me.prop = o.prop;
+    return { seg: 0, t: Math.random(), dir: i % 2 ? 1 : -1, speed: 1.05 + Math.random() * 0.4, x: o.path[0][0], z: o.path[0][1], rot: 0, ox: 0, oz: 0, act: 'jalan', shown: true, stride: 0, wait: 0, pause: false, ...o, me };
+  }
+  /** Siapa melakukan apa. Jam kegiatan dalam pasangan mulai dan selesai. */
   private makeWalker(i: number): Walker {
-    const base = { seg: 0, t: Math.random(), dir: (i % 2 ? 1 : -1) as 1 | -1, speed: 1 + Math.random() * 0.6, scale: 0.92 + Math.random() * 0.14, phase: Math.random() * 9, x: 0, z: 0, rot: 0 };
-    if (i < 26) {
-      const z = i % 2 ? 22.75 + Math.random() * 0.35 : 33.7 + Math.random() * 1.5;
-      return { ...base, dir: i % 4 < 2 ? 1 : -1, path: [[-42, z], [42, z]], loop: 'wrap' };
-    }
-    if (i < 28) return { ...base, path: [[-8.4, 34.6], [-8.4, 22.6], [-8.4, 10], [-6.2, -9.5], [7.6, -11.5], [8, 11]], loop: 'pingpong' };
-    if (i < 34) return { ...base, path: [[-6 - (i % 3) * 0.8, 17], [-6 - (i % 3) * 0.8, -11], [7.4 + (i % 2), -11.6], [7.4 + (i % 2), 11]], loop: 'pingpong' };
-    if (i < 38) return { ...base, t: (i - 34) / 4, speed: 2.6, scale: 0.62, path: [[2.6, 0.2], [5.6, 0.2], [6, 4.6], [-3, 4.6], [-3, -1.6], [1.8, -1.6]], loop: 'ring', seg: i - 34 };
-    if (i < 40) return { ...base, path: [[i === 38 ? -17 : -15, 23.1]], loop: 'stand', rot: Math.PI };
+    const W = this.walker.bind(this, i);
+    if (i < 22) { const z = i % 2 ? 22.4 + Math.random() * 0.9 : 33.7 + Math.random() * 1.6; return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap', ...(i % 5 === 2 ? { act: 'bawa', prop: 'belanja' } : {}) }); }
+    if (i < 24) return W({ path: [[-8.4, 34.6], [-8.4, 22.6], [-8.4, 10], [-6.2, -9.5], [7.6, -11.5], [8, 11]], loop: 'pingpong', pause: true });
+    if (i < 29) return W({ path: [[-6 - (i % 3) * 0.8, 17], [-6 - (i % 3) * 0.8, -11], [7.4 + (i % 2), -11.6], [7.4 + (i % 2), 11]], loop: 'pingpong', pause: true });
+    // Anak-anak mengejar bola sepulang sekolah dan sore hari
+    if (i < 34) return W({ t: (i - 29) / 5, dir: 1, speed: 2.3 + (i % 3) * 0.12, scale: 0.6 + (i % 3) * 0.06, body: i % 2 ? 'pemuda' : 'mbak', act: 'lari', path: [[2.6, 0.2], [5.4, 0.2], [6, 4.6], [-3, 4.6], [-3, -1.6], [1.8, -1.6]], loop: 'ring', seg: i - 29, hours: [[8, 11], [15, 18.4]], dry: true });
+    // Pembeli di warung, dan yang nongkrong di bangku plastik
+    if (i < 37) return W({ path: [[[-17.3, 23.05], [-15.6, 23.15], [-14.5, 22.95]][i - 34] as [number, number]], loop: 'stand', rot: Math.PI + (i - 35) * 0.25, act: i === 35 ? 'diam' : 'bicara', hours: [[6, 21.5]], ...(i === 36 ? { body: 'hijab', prop: 'belanja', act: 'bawa' } : {}) });
+    if (i < 39) return W({ path: [[[-11.7, 22], [-12.4, 22.3]][i - 37] as [number, number]], loop: 'sit', seat: 0.42, rot: i === 37 ? -0.5 : 0.7, act: 'duduk', body: i === 37 ? 'bapak' : 'sarung', hours: [[7, 11], [15.5, 23]] });
     // Penjual keliling mendorong gerobak
-    if (i < 42) return { ...base, scale: 1, speed: 0.65, path: i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-6.3, 16], [-6.3, -10.4], [6.8, -10.4]], loop: 'pingpong' };
-    // Dua pasang ngobrol di gang, empat duduk di saung
-    if (i < 46) return { ...base, path: [[[-3.6, -9.4], [-2.8, -9.4], [9.2, 5.2], [9.2, 6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42] };
-    if (i < 50) return { ...base, path: [[-1.3 + ((i - 46) % 2) * 1.1, i < 48 ? -6.55 : -4.65]], loop: 'sit', rot: i < 48 ? 0 : Math.PI };
-    const z = i % 2 ? 22.7 + Math.random() * 0.4 : 33.8 + Math.random() * 1.3;
-    return { ...base, dir: i % 4 < 2 ? 1 : -1, path: [[-42, z], [42, z]], loop: 'wrap' };
+    if (i < 42) return W({ scale: 1, speed: 0.62, act: 'dorong', body: 'bapak', cart: i - 40 < 0 ? undefined : i - 40, path: i === 39 ? [[-44, 34.9], [44, 34.9]] : i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-6.3, 15.5], [-6.3, -10.4], [6.8, -10.4]], loop: 'pingpong', ...(i === 39 ? { act: 'jalan' as Act, speed: 1.1 } : {}) });
+    if (i < 46) return W({ path: [[[-3.6, -9.4], [-2.8, -9.4], [9.2, 5.2], [9.2, 6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42], act: 'bicara', hours: [[7, 11.5], [15, 22]] });
+    if (i < 50) return W({ path: [[-1.3 + ((i - 46) % 2) * 1.1, i < 48 ? -6.55 : -4.65]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', hours: [[8, 12], [15.5, 22.5]] });
+    // Menyapu halaman pagi dan sore, menyiram tanaman, dan penjual gorengan
+    if (i < 53) return W({ speed: 0.16, act: 'sapu', prop: 'sapu', body: (['mbak', 'bapak', 'hijab'] as Body[])[i - 50], path: ([[[-4.9, 7], [-4.9, -1]], [[-5.2, 35.7], [-2.6, 35.7]], [[5.6, -13.4], [1.5, -13.4]]] as [number, number][][])[i - 50], loop: 'pingpong', hours: [[5.4, 9], [16, 18.2]], dry: true });
+    if (i < 55) return W({ path: [[[-10.05, 2.1], [-4.45, 4.2]][i - 53] as [number, number]], loop: 'stand', rot: i === 53 ? -Math.PI / 2 : Math.PI, act: 'siram', prop: 'gembor', body: i === 53 ? 'sarung' : 'hijab', hours: [[6, 9], [16, 18.2]], dry: true });
+    if (i === 55) return W({ path: [[2.9, 20.98]], loop: 'stand', rot: 0, act: 'bicara', body: 'bapak', hours: [[14, 22]] });
+    if (i < 58) return W({ path: [[2.5 + (i - 56) * 0.75, 22.65]], loop: 'stand', rot: Math.PI + (i - 56) * 0.3, act: i === 56 ? 'diam' : 'bicara', hours: [[15, 21]] });
+    if (i < 60) return W({ path: [[-16.4 - (i - 58) * 1.1, 36.0]], loop: 'stand', rot: (i - 58) * 2.2 + 0.6, act: 'bicara', body: 'sarung', hours: [[4.4, 6], [17.4, 19.8]] });
+    const z = i % 2 ? 22.4 + Math.random() * 0.9 : 33.8 + Math.random() * 1.4;
+    return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap' });
   }
 
-  update(dt: number, hour: number, player: { x: number; z: number }, height: (z: number) => number, rain: number, water: Splash) {
-    const busy = rush(hour);
-    const all = [this.body, this.armL, this.armR, this.legL, this.legR, this.umbrella, this.blob];
-    const o = this.o;
-    const crossing: number[] = [];
-    if (player.z > STREET.z0 - 0.4 && player.z < STREET.z1 + 0.4 && Math.abs(player.x - GATE_X) < 2.4) crossing.push(player.z);
+  /** Penyewa berangkat pagi dan pulang sore, lewat gang dan gerbang. */
+  tenants(list: { id: number; home: boolean; leased: boolean; look: number }[]) {
+    for (const d of list) {
+      const was = this.wasHome.get(d.id); this.wasHome.set(d.id, d.home);
+      if (was === undefined || was === d.home || !d.leased) continue;
+      const w = this.home.find((x) => !x.shown), s = doorSpots.find((x) => x.id === d.id);
+      if (!w || !s || s.y) continue;
+      const out = at(s, 0, 0.7), step = at(s, 0, 2.6), far: [number, number] = [d.id % 2 ? 44 : -44, 22.8], via: [number, number][] = s.fx > 0 ? [[8, -11.4], [-6.8, -10.8]] : [];
+      const path: [number, number][] = [[out.x, out.z], [step.x, step.z], ...via, [GATE_X + 0.5, 17.6], [GATE_X + 0.5, 22.6], far];
+      Object.assign(w, { path: d.home ? path.reverse() : path, seg: 0, t: 0, dir: 1, shown: true, speed: 1.35, ox: 0, oz: 0 });
+      Object.assign(w.me, this.person(d.look * 7 + d.id));
+    }
+  }
 
+  /** Warga yang berjalan menepi dari pemain, calon penyewa, dan satu sama lain. */
+  private dodge(w: Walker, i: number, player: { x: number; z: number }, dt: number) {
+    let ax = 0, az = 0;
+    const from = (x: number, z: number, r: number) => { const dx = w.x + w.ox - x, dz = w.z + w.oz - z, d = Math.hypot(dx, dz); if (d < r && d > 0.01) { const k = (r - d) / d; ax += dx * k; az += dz * k; } };
+    from(player.x, player.z, 1.15);
+    for (const o of this.others) from(o.x, o.z, 0.9);
+    // Saat berpapasan masing-masing menepi ke kirinya sendiri.
+    for (let k = 0; k < this.walkers.length; k++) { const o = this.walkers[k]; if (k === i || !o.shown || Math.abs(o.x - w.x) > 1.4 || Math.abs(o.z - w.z) > 1.4) continue; const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz); if (d < 1.2) { ax += Math.cos(w.rot) * (1.2 - d) * 0.5 + (d > 0.01 ? (dx / d) * (1.2 - d) * 0.3 : 0); az += -Math.sin(w.rot) * (1.2 - d) * 0.5; } }
+    const l = Math.hypot(ax, az), k = l > 0.9 ? 0.9 / l : 1;
+    w.ox = THREE.MathUtils.damp(w.ox, ax * k, 3.5, dt); w.oz = THREE.MathUtils.damp(w.oz, az * k, 3.5, dt);
+  }
+
+  update(dt: number, hour: number, player: { x: number; z: number }, height: (z: number, x?: number) => number, rain: number, water: Splash, eye: THREE.Vector3, detail: number) {
+    const busy = rush(hour), o = this.o, crossing: number[] = [], people = Math.round(NEAR * (0.35 + 0.65 * busy)), draw: Person[] = [];
+    if (player.z > STREET.z0 - 0.4 && player.z < STREET.z1 + 0.4 && Math.abs(player.x - GATE_X) < 2.4) crossing.push(player.z);
     for (const p of this.others) if (p.z > STREET.z0 + 0.3 && p.z < STREET.z1 - 0.3) crossing.push(p.z);
 
-    const people = Math.round(NEAR * (0.35 + 0.65 * busy));
-    this.walkers.forEach((w, i) => {
-      // Di malam hari sebagian orang sudah masuk rumah.
-      if (i * 7 % NEAR >= people) {
-        for (const m of all) m.setMatrixAt(i, this.zero);
-        if (i === 40 || i === 41) this.carts[i - 40].visible = false;
-        return;
+    [...this.walkers, ...this.home].forEach((w, i) => {
+      const { me } = w;
+      if (w.loop !== 'once') {
+        // Malam hari sebagian orang sudah masuk rumah. Mereka hanya muncul dan hilang saat jauh dari pemain.
+        const want = (w.hours ? w.hours.some(([a, b]) => hour >= a && hour < b) : i * 7 % NEAR < people) && !(w.dry && rain > 0.15);
+        if (want !== w.shown && (Math.hypot(w.x - player.x, w.z - player.z) > 15 || this.first)) w.shown = want;
       }
-      // Yang tidak membawa payung mempercepat langkah.
-      const covered = rain > 0.25 && i % 5 < 3 && (w.loop === 'wrap' || w.loop === 'pingpong') && i !== 40 && i !== 41;
-      const hurry = rain > 0.25 && !covered && w.loop === 'wrap' ? 1.7 : 1;
-      this.moveWalker(w, dt * hurry);
-      if (w.z > STREET.z0 && w.z < STREET.z1) crossing.push(w.z);
-      const moving = w.loop !== 'stand' && w.loop !== 'sit', sit = w.loop === 'sit', cart = i === 40 || i === 41;
-      const before = Math.floor(w.phase / Math.PI - 0.5);
-      w.phase += dt * (moving ? w.speed * hurry * 5.2 : 1.6);
-      const stride = Math.floor(w.phase / Math.PI - 0.5);
-      if (moving && stride !== before) {
-        // Kaki depan menapak saat ayunan paling jauh, bergantian kiri dan kanan.
-        const side = stride % 2 ? 1 : -1, reach = 0.78 * Math.sin(0.55 + w.speed * 0.06) * w.scale, s = Math.sin(w.rot), cs = Math.cos(w.rot);
-        water.foot(w.x + s * reach + cs * 0.1 * side, height(w.z), w.z + cs * reach - s * 0.1 * side, s, cs, (hurry > 1 || w.speed > 2 ? 1.5 : 0.9) * w.scale);
+      if (w.cart !== undefined) this.carts[w.cart].visible = w.shown;
+      if (!w.shown) return;
+      const still = w.loop === 'stand' || w.loop === 'sit';
+      const covered = rain > 0.2 && i % 5 < 3 && !still && !w.cart && w.act !== 'dorong' && w.act !== 'lari', hurry = rain > 0.25 && !covered && !still && w.act === 'jalan' ? 1.8 : 1;
+      if (w.wait > 0) w.wait -= dt; else this.moveWalker(w, dt * hurry);
+      const moving = !still && w.wait <= 0;
+      if (!still) this.dodge(w, i, player, dt);
+      const x = w.x + w.ox, z = w.z + w.oz;
+      if (z > STREET.z0 && z < STREET.z1) crossing.push(z);
+      const act: Act = !moving && !still ? 'diam' : covered ? 'payung' : hurry > 1 ? 'lari' : w.act, len = this.people.length(act), before = Math.floor(me.phase * 2);
+      // Langkah animasi mengikuti jarak yang ditempuh, supaya kakinya tidak meluncur.
+      const reach = act === 'lari' ? 2.05 : act === 'dorong' ? 0.86 : 1.12;
+      me.phase += moving && act !== 'sapu' ? (dt * w.speed * hurry) / (reach * me.scale) : dt / len;
+      me.act = act;
+      if (moving && Math.floor(me.phase * 2) !== before) { const side = before % 2 ? 1 : -1, s = Math.sin(me.rot), cs = Math.cos(me.rot); water.foot(x + s * 0.3 + cs * 0.1 * side, height(z, x), z + cs * 0.3 - s * 0.1 * side, s, cs, (act === 'lari' ? 1.5 : 0.9) * me.scale); }
+      me.rot += Math.atan2(Math.sin(w.rot - me.rot), Math.cos(w.rot - me.rot)) * Math.min(1, dt * 7);
+      if (this.first) me.rot = w.rot;
+      me.x = x; me.z = z;
+      const ground = w.seat !== undefined ? w.seat - 0.45 * me.scale + height(z, x) : height(z, x);
+      me.y = this.first ? ground : THREE.MathUtils.damp(me.y, ground, 14, dt);
+      me.visible = true;
+      const own = me.prop; if (covered) me.prop = 'payung';
+      draw.push(covered ? { ...me } : me); me.prop = own;
+      if (w.cart !== undefined) {
+        const g = this.carts[w.cart];
+        g.position.set(x + Math.sin(me.rot) * 1.4, height(z, x), z + Math.cos(me.rot) * 1.4);
+        g.rotation.y = me.rot;
       }
-      const y = height(w.z) + (sit ? -0.36 : moving ? Math.abs(Math.sin(w.phase)) * 0.05 : 0);
-      const lean = hurry > 1 ? 0.14 : moving ? 0.03 : Math.sin(w.phase * 0.7) * 0.025;
-      o.position.set(w.x, y, w.z); o.rotation.set(lean, w.rot + (moving ? Math.sin(w.phase) * 0.06 : Math.sin(w.phase * 0.31) * 0.18), 0, 'YXZ'); o.scale.setScalar(w.scale); o.updateMatrix();
-      this.body.setMatrixAt(i, o.matrix);
-      this.umbrella.setMatrixAt(i, covered ? o.matrix : this.zero);
-      const limb = (m: THREE.InstancedMesh, side: number, off: number, up: number, rx: number, rz = 0) => {
-        o.position.set(w.x + Math.cos(w.rot) * off * side * w.scale, y + up * w.scale, w.z - Math.sin(w.rot) * off * side * w.scale);
-        o.rotation.set(rx, w.rot, rz * side, 'YXZ'); o.updateMatrix();
-        m.setMatrixAt(i, o.matrix);
-      };
-      const a = moving ? Math.sin(w.phase) * (0.55 + w.speed * 0.06) : 0;
-      limb(this.legL, -1, 0.1, 0.78, sit ? -1.45 : -a); limb(this.legR, 1, 0.1, 0.78, sit ? -1.45 : a);
-      // Lengan: mengayun, mendorong gerobak, memegang payung, atau bergerak saat mengobrol.
-      const talk = moving ? 0 : Math.max(0, Math.sin(w.phase * 0.9 + i)) * (0.7 + 0.4 * Math.sin(w.phase * 3.1));
-      limb(this.armL, -1, 0.215, 1.32, cart ? -1.05 : sit ? -0.75 : a * 0.9 - talk * 0.5, 0.1);
-      limb(this.armR, 1, 0.215, 1.32, cart ? -1.05 : covered ? -2.05 : sit ? -0.75 - talk * 0.5 : -a * 0.9 - talk, covered ? 0.02 : 0.1);
-      o.position.set(w.x, height(w.z) + 0.035, w.z); o.rotation.set(0, 0, 0); o.updateMatrix();
-      this.blob.setMatrixAt(i, o.matrix);
-      if (cart) {
-        const g = this.carts[i - 40];
-        g.visible = true;
-        g.position.set(w.x + Math.sin(w.rot) * 1.35, 0.02, w.z + Math.cos(w.rot) * 1.35);
-        g.rotation.y += Math.atan2(Math.sin(w.rot - g.rotation.y), Math.cos(w.rot - g.rotation.y)) * Math.min(1, dt * 4);
-      }
-      o.rotation.order = 'XYZ';
     });
+    this.first = false;
+    for (const f of this.far) {
+      f.x += f.v * dt;
+      const ax = Math.abs(f.x);
+      if (ax < 47 || ax > SPAN) f.v = Math.sign(f.x) * (ax < 47 ? 1 : -1) * Math.abs(f.v);
+      Object.assign(f.me, { x: f.x, y: 0.02, z: f.z, rot: f.v > 0 ? Math.PI / 2 : -Math.PI / 2, phase: f.me.phase + (dt * Math.abs(f.v)) / 1.12 });
+      draw.push(f.me);
+    }
+    this.cats.update(dt, player, height, rain);
 
     // Bola plastik anak-anak, menggelinding di depan mereka.
-    const kid = this.walkers[34];
-    this.ball.position.set(kid.x + Math.sin(kid.rot) * 0.9, 0.17 + Math.abs(Math.sin(kid.phase * 0.45)) * 0.28, kid.z + Math.cos(kid.rot) * 0.9);
+    const kid = this.walkers[29];
+    this.ball.visible = kid.shown;
+    this.ball.position.set(kid.x + Math.sin(kid.me.rot) * 0.9, 0.15 + Math.abs(Math.sin(kid.me.phase * 3)) * 0.22, kid.z + Math.cos(kid.me.rot) * 0.9);
     this.ball.rotation.x += dt * 7;
     for (const m of this.lights) (m.material as THREE.MeshBasicMaterial).color.setScalar(0.5 + Math.max(U.uNight.value, rain * 0.6) * 5);
 
     o.scale.setScalar(1);
-    this.far.forEach((f, i) => {
-      f.x += f.v * dt;
-      const ax = Math.abs(f.x);
-      if (ax < 43 || ax > SPAN) f.v = Math.sign(f.x) * (ax < 43 ? 1 : -1) * Math.abs(f.v);
-      f.phase += dt * 5;
-      o.position.set(f.x, 0.02 + Math.abs(Math.sin(f.phase)) * 0.06, f.z); o.rotation.set(0, f.v > 0 ? Math.PI / 2 : -Math.PI / 2, 0); o.updateMatrix();
-      this.farMesh.setMatrixAt(i, o.matrix);
-    });
 
     const active = Math.round(VEHICLES * Math.min(1, 0.2 + busy * 0.85));
     const pace = (busy === 1 ? 0.55 : 1) * (1 - rain * 0.3);
@@ -247,9 +264,13 @@ export class Crowd {
       }
       if (v.x * v.dir > SPAN) { v.x = -SPAN * v.dir; v.active = false; }
       o.position.set(v.x, -0.06, v.z); o.rotation.set(0, v.dir > 0 ? 0 : Math.PI, 0); o.updateMatrix();
+      // Kendaraan yang melintas tepat di depan kamera tidak digambar, supaya tidak menutupi layar.
+      if (v.kind < 2 && Math.abs(v.x - eye.x) < 3.4 && Math.abs(v.z - eye.z) < 2.4 && eye.y < 3) { this.kinds[v.kind].setMatrixAt(v.slot, this.zero); this.lights[v.kind].setMatrixAt(v.slot, this.zero); return; }
       this.kinds[v.kind].setMatrixAt(v.slot, o.matrix); this.lights[v.kind].setMatrixAt(v.slot, o.matrix);
+      if (v.kind === 2) { const p = this.riders[v.slot]; Object.assign(p, { x: v.x - 0.25 * v.dir, y: -0.06 - 0.03, z: v.z, rot: v.dir * Math.PI / 2, phase: p.phase + dt }); draw.push(p); }
     });
-    for (const m of [...all, this.farMesh, ...this.kinds, ...this.lights]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [...this.kinds, ...this.lights]) m.instanceMatrix.needsUpdate = true;
+    this.people.update(draw, eye, 5 + detail * 10, 30 + detail * 75);
   }
 
   private moveWalker(w: Walker, dt: number) {
@@ -264,7 +285,8 @@ export class Crowd {
       else {
         const next = w.seg + w.dir;
         if (next < 0 && w.loop === 'ring') w.seg = n - 1, w.t = 1;
-        else if (next < 0 || next > last) { w.t = THREE.MathUtils.clamp(w.t, 0, 1); w.dir = -w.dir as 1 | -1; }
+        else if (next > last && w.loop === 'once') { w.shown = false; w.t = 1; }
+        else if (next < 0 || next > last) { if (w.pause) w.wait = 3 + Math.random() * 8; w.t = THREE.MathUtils.clamp(w.t, 0, 1); w.dir = -w.dir as 1 | -1; }
         else { w.t = w.dir > 0 ? 0 : 1; w.seg = w.loop === 'ring' ? next % n : next; }
       }
       from = at(w.seg); to = at(w.seg + 1);

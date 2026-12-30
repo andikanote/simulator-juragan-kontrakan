@@ -5,10 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Juragan Kontrakan</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 16 16 5l13 11v12H3z' fill='%231f4f8a'/><path d='M13 18h6v10h-6z' fill='%23f4d06a'/></svg>" />
+    <link rel="preload" as="image" href="/loading.jpg" />
+    <style>
+      /* Ditulis di sini supaya layar pembuka tampil sebelum berkas lain selesai diunduh. */
+      body { margin: 0; background: #a98a78; }
+      #loading { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #a98a78 url(/loading.jpg) center / cover; transition: opacity .8s ease; }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading.done .cover { visibility: hidden; }
+      #loading video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      #loading .cover { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; padding: clamp(24px, 6vw, 72px); background: linear-gradient(15deg, #1a1d30d9 5%, #1a1d3057 38%, transparent 62%); color: #fff; font: 500 17px/1.55 "Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif; }
+      #loading h1 { font: 700 clamp(44px, 7.5vw, 92px)/.92 "Baloo 2 Variable", "Trebuchet MS", sans-serif; margin: 0; letter-spacing: -.02em; }
+      #loading h1 span { color: #ffc469; display: block; }
+      #loading .blurb { max-width: 42ch; margin: 14px 0 12px; }
+      /* Tingginya sama dengan baris tombol di menu, jadi judulnya tidak melompat. */
+      #loading .state { min-height: 62px; width: min(320px, 100%); display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+      #loading .bar { height: 5px; border-radius: 9px; background: #ffffff3d; overflow: hidden; }
+      #loading .bar i { display: block; height: 100%; border-radius: 9px; background: #ffc469; transform: scaleX(.03); transform-origin: left; transition: transform .5s ease-out; }
+      #loading .what { font-size: 14px; margin: 0; }
+      #loading button { font: 600 16px/1.25 "Segoe UI", system-ui, sans-serif; align-self: flex-start; border: 0; border-radius: 999px; padding: 13px 26px; background: #ffc469; color: #262b3a; cursor: pointer; }
+    </style>
   </head>
   <body>
     <canvas id="scene" aria-label="Kampung Melati, tampilan 3D"></canvas>
     <div id="ui"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="loading">
+      <video poster="/loading.jpg" autoplay muted loop playsinline disablepictureinpicture aria-hidden="true"><source src="/loading.webm" type="video/webm" /><source src="/loading.mp4" type="video/mp4" /></video>
+      <div class="cover">
+        <h1>Juragan<span>Kontrakan</span></h1>
+        <p class="blurb">Tiga pintu kosong di Kampung Melati. Pilih penyewanya, jaga kasnya, dan nikmati sorenya.</p>
+        <div class="state"><div class="bar" role="progressbar" aria-label="Memuat permainan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3"><i></i></div><p class="what" aria-live="polite">Memuat permainan</p></div>
+      </div>
+    </div>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

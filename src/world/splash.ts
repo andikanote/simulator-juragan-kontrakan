@@ -99,7 +99,7 @@ export class Splash {
 
   /** Seberapa dalam genangan di satu titik, 0-1. Rumusnya sama dengan `puddle` di materials.ts. */
   puddle(x: number, z: number): number {
-    const wet = U.uWet.value;
+    const wet = U.uPool.value;
     if (wet < 0.05) return 0;
     for (const [px, pz, w, d] of this.dry) if (Math.abs(x - px) < w / 2 && Math.abs(z - pz) < d / 2) return 0;
     const { data, width: n } = this.maps[z > STREET.z0 && z < STREET.z1 ? 0 : 1];

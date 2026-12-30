@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EYE, Face, LID, LIPS, SHAPES, addShapes, fromFrame, nameShapes } from './face.ts';
+
+export { handToChin, plantFeet, reachHand, touch } from './ik.ts';
 
 // Satu badan dasar untuk semua karakter. Depan = +z, kiri karakter = +x, satuan meter.
 // Semua tulang punya rotasi nol saat diam, jadi pose cukup ditulis sebagai sudut Euler.
@@ -24,10 +27,10 @@ const AT = new Map(BONES.map(([n, , p]) => [n, p]));
 
 export interface Look {
   skin: string; shirt: string; collar: string; hair: string; bottom: string; bottom2?: string; shoes: string;
-  sarung?: boolean; peci?: boolean; kumis?: boolean; hijab?: string; long?: boolean; helm?: string; rompi?: string; belly?: number; scale?: number;
+  sandal?: boolean; sarung?: boolean; peci?: boolean; kumis?: boolean; hijab?: string; long?: boolean; helm?: string; rompi?: string; belly?: number; scale?: number;
 }
 export const PAK_JUNED: Look = {
-  skin: '#b97d55', shirt: '#3f8f5b', collar: '#f3ecd9', hair: '#2c2623', bottom: '#6a3f6e', bottom2: '#e0b45a', shoes: '#4a3324', sarung: true, peci: true, kumis: true, belly: 0.05,
+  skin: '#a8714d', shirt: '#3c7a52', collar: '#e4dcc8', hair: '#26201d', bottom: '#5b3a5e', bottom2: '#c29a50', shoes: '#4a3324', sandal: true, sarung: true, peci: true, kumis: true, belly: 0.05,
 };
 export const TENANTS: { male: Look[]; female: Look[] } = {
   male: [
@@ -53,12 +56,19 @@ interface Ring { y: number; rx: number; rz: number; x?: number; z?: number }
 type Weights = (x: number, y: number, z: number) => [string, number][];
 type Paint = string | ((ring: number, seg: number) => string);
 const c = new THREE.Color();
+/** Kerapatan mesh. Diturunkan untuk warga yang jauh. */
+let Q = 1;
+const seg3 = (n: number) => Math.max(Q < 0.2 ? 4 : 5, Math.round(n * Q));
 const ease = (v: number, a: number, b: number) => THREE.MathUtils.smoothstep(v, a, b);
 
-function finish(g: THREE.BufferGeometry, color: Paint, perRing = 1): THREE.BufferGeometry {
+/** Satu satuan UV mewakili 10 cm, supaya anyaman kain dan pori kulit sama besar di semua bagian badan. */
+const UV_UNIT = 0.1;
+/** `uv` banyaknya ulangan tekstur mendatar dan tegak. */
+function finish(g: THREE.BufferGeometry, color: Paint, perRing = 1, uv: [number, number] = [1, 1]): THREE.BufferGeometry {
   if (!g.attributes.normal) g.computeVertexNormals();
-  g.deleteAttribute('uv');
   const out = g.index ? g.toNonIndexed() : g;
+  const map = out.attributes.uv;
+  for (let i = 0; i < map.count; i++) map.setXY(i, map.getX(i) * uv[0], map.getY(i) * uv[1]);
   const n = out.attributes.position.count;
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -70,6 +80,7 @@ function finish(g: THREE.BufferGeometry, color: Paint, perRing = 1): THREE.Buffe
 }
 /** Tabung halus dari tumpukan elips, urut dari atas ke bawah. Ujungnya mengecil supaya tertutup. */
 function loft(rings: Ring[], color: Paint, seg = 14): THREE.BufferGeometry {
+  seg = seg3(seg);
   const first = rings[0], last = rings.at(-1)!;
   const all = [{ ...first, rx: 0.001, rz: 0.001 }, ...rings, { ...last, rx: 0.001, rz: 0.001 }];
   const pos: number[] = [], idx: number[] = [];
@@ -83,15 +94,22 @@ function loft(rings: Ring[], color: Paint, seg = 14): THREE.BufferGeometry {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  return finish(g, color, seg);
+  g.setIndex(idx); g.computeVertexNormals();
+  // UV ditulis setelah segitiga dipisah, jadi sambungan di belakang tidak memutar balik tekstur.
+  const out = g.toNonIndexed(), uv: number[] = [], wide = Math.max(...rings.map((r) => r.rx + r.rz)) * Math.PI, turns = Math.max(1, Math.round(wide / UV_UNIT)), down = [0];
+  for (let j = 1; j < all.length; j++) down.push(down[j - 1] + Math.hypot(all[j].y - all[j - 1].y, (all[j].rx + all[j].rz - all[j - 1].rx - all[j - 1].rz) / 2) / UV_UNIT);
+  for (let j = 0; j < all.length - 1; j++) for (let i = 0; i < seg; i++) for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) uv.push(((i + a) / seg) * turns, -down[j + b]);
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return finish(out, color, seg);
 }
 function ball(x: number, y: number, z: number, rx: number, ry: number, rz: number, color: string, w = 10, h = 7, rot: Vec = [0, 0, 0]) {
-  const g = new THREE.SphereGeometry(1, w, h).scale(rx, ry, rz).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot))).translate(x, y, z);
-  return finish(g, color);
+  const g = new THREE.SphereGeometry(1, Math.max(4, Math.round(w * Q)), Math.max(3, Math.round(h * Q))).scale(rx, ry, rz).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot))).translate(x, y, z);
+  const r = (rx + ry + rz) / 3;
+  return finish(g, color, 1, [Math.max(1, Math.round((r * Math.PI * 2) / UV_UNIT)), (r * Math.PI) / UV_UNIT]);
 }
 function curve(points: Vec[], r: number, color: string, seg = 8, sides = 4) {
-  return finish(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), seg, r, sides), color);
+  const path = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  return finish(new THREE.TubeGeometry(path, seg, r, sides), color, 1, [path.getLength() / UV_UNIT, Math.max(0.1, (r * Math.PI * 2) / UV_UNIT)]);
 }
 /** Letak permukaan depan pada tinggi tertentu. */
 function frontOf(rings: Ring[], y: number) {
@@ -121,7 +139,7 @@ const chain = (upper: string, lower: string, joint: number, soft: number): Weigh
 
 /** Garis tepi: permukaan yang digembungkan lalu dibalik, jadi hanya terlihat di siluet. */
 function outline(g: THREE.BufferGeometry, width: number) {
-  const o = g.clone();
+  const o = g.clone(); o.morphAttributes = {}; o.morphTargetsRelative = false;
   // Titik di posisi sama harus bergeser ke arah yang sama, kalau tidak garisnya sobek.
   const p = o.attributes.position, n = o.attributes.normal;
   const sums = new Map<string, THREE.Vector3>();
@@ -141,19 +159,78 @@ function outline(g: THREE.BufferGeometry, width: number) {
 }
 
 interface Part { name: string; geo: THREE.BufferGeometry; line: boolean }
+/** Jenis permukaan untuk shader: 0 kulit, 1 kain, 2 rambut, 3 kulit sepatu, 4 mata dan mulut, 5 karet, 6 logam, 7 plastik. */
+const kindOf = (name: string, sandal = false) => (/^(wajah|kelopak|leher|telinga|telapak|jari|pergelangan|kakikulit)/.test(name) ? 0 : /^(rambut|alis|kumis)/.test(name) ? 2 : /^(mata|mulut)/.test(name) ? 4 : name.startsWith('kaki') ? (sandal ? 5 : 3) : /^(helm|kancing)/.test(name) ? 7 : 1);
+const flag = (g: THREE.BufferGeometry, name: string, v: number) => g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1));
+
+/** Wajah dipahat dari satu permukaan halus: rongga mata, batang hidung, tulang pipi, bibir, dan dagu. */
+function sculptFace(skin: string, female: boolean): THREE.BufferGeometry {
+  const prof: [number, number, number, number][] = [[1.768, 0.06, 0.07, -0.004], [1.75, 0.112, 0.12, -0.002], [1.71, 0.15, 0.156, 0], [1.66, 0.165, 0.168, 0], [1.6, 0.166, 0.168, 0], [1.55, 0.158, 0.162, 0.003], [1.505, 0.138, 0.148, 0.008], [1.47, 0.108, 0.124, 0.014], [1.445, 0.07, 0.088, 0.02]];
+  const curve3 = new THREE.CatmullRomCurve3(prof.map(([y, x]) => new THREE.Vector3(x, y, 0))), curveZ = new THREE.CatmullRomCurve3(prof.map(([y, , z, o]) => new THREE.Vector3(z, y, o)));
+  const n = Math.max(5, Math.round(24 * Q)), rings: Ring[] = Array.from({ length: n }, (_, i) => { const a = curve3.getPoint(i / (n - 1)), b = curveZ.getPoint(i / (n - 1)); return { y: a.y, rx: a.x, rz: b.x, z: b.z }; });
+  const g = loft(rings, skin, 30), p = g.attributes.position, col = g.attributes.color, lip = new THREE.Color(skin).lerp(new THREE.Color(female ? '#a5443f' : '#7d3f35'), female ? 0.62 : 0.45), v = new THREE.Color();
+  const bump = (x: number, y: number, cx: number, cy: number, sx: number, sy: number) => Math.exp(-(((x - cx) / sx) ** 2) - ((y - cy) / sy) ** 2);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (z < 0.02) continue;
+    const front = ease(z, 0.03, 0.12), ax = Math.abs(x), d = 0.036 * bump(x, y, 0, 1.562, 0.021, 0.022) + 0.021 * bump(x, y, 0, 1.6, 0.015, 0.034) + 0.013 * bump(ax, y, 0.022, 1.552, 0.012, 0.011)
+      - 0.017 * bump(ax, y, 0.054, 1.61, 0.031, 0.019) + 0.007 * bump(ax, y, 0.05, 1.65, 0.044, 0.013) + 0.008 * bump(ax, y, 0.086, 1.567, 0.033, 0.024) + 0.0105 * bump(x, y, 0, 1.512, 0.034, 0.011) - 0.005 * bump(x, y, 0, 1.488, 0.03, 0.007) + 0.011 * bump(x, y, 0, 1.464, 0.03, 0.014);
+    p.setZ(i, z + d * front);
+    v.fromBufferAttribute(col as THREE.BufferAttribute, i);
+    v.lerp(lip, ease(bump(x, y, 0, 1.512, 0.032, 0.0095) * front, 0.25, 0.6)).multiplyScalar(1 - 0.2 * front * bump(ax, y, 0.054, 1.61, 0.028, 0.017) - (female ? 0 : 0.07) * front * ease(1.53 - y, 0, 0.03));
+    v.r *= 1 + 0.06 * front * bump(ax, y, 0.09, 1.565, 0.03, 0.022);
+    col.setXYZ(i, v.r, v.g, v.b);
+  }
+  // Normal dihitung ulang setelah dipahat, lalu dihaluskan di titik yang sama. UV dipasang lagi karena sambungannya tidak boleh ikut melebur.
+  const uv = g.attributes.uv, m = mergeVertices(g.deleteAttribute('normal').deleteAttribute('uv'), 1e-5); m.computeVertexNormals();
+  return faceShapes(m, m.toNonIndexed().setAttribute('uv', uv));
+}
+
+/** Bentuk wajah selalu sama untuk semua karakter, jadi cukup dihitung sekali per kerapatan mesh. Normalnya ikut dihitung supaya pipi dan rahang tetap terang gelapnya benar. */
+const faceCache = new Map<number, THREE.BufferGeometry['morphAttributes']>();
+function faceShapes(m: THREE.BufferGeometry, g: THREE.BufferGeometry) {
+  const key = g.attributes.position.count;
+  if (!faceCache.has(key)) {
+    addShapes(g, 'kulit');
+    const shaped = addShapes(m, 'kulit'), rest = m.attributes.normal, index = m.index!;
+    const normal = shaped.morphAttributes.position!.map((d, k) => {
+      const t = new THREE.BufferGeometry(), p = m.attributes.position.clone() as THREE.BufferAttribute, out = new Float32Array(index.count * 3);
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + d.getX(i), p.getY(i) + d.getY(i), p.getZ(i) + d.getZ(i));
+      t.setAttribute('position', p); t.setIndex(index); t.computeVertexNormals();
+      const n = t.attributes.normal;
+      for (let i = 0; i < index.count; i++) { const v = index.getX(i); out.set([n.getX(v) - rest.getX(v), n.getY(v) - rest.getY(v), n.getZ(v) - rest.getZ(v)], i * 3); }
+      const a = new THREE.BufferAttribute(out, 3); a.name = SHAPES[k];
+      return a;
+    });
+    faceCache.set(key, { position: g.morphAttributes.position, normal });
+  }
+  g.morphAttributes = { ...faceCache.get(key)! }; g.morphTargetsRelative = true;
+  return g;
+}
+
+/** Blendshape korektif: skinning linear mengempiskan siku dan lutut yang ditekuk, bentuk ini mengembalikan isinya. */
+export const JOINTS = ['siku_L', 'siku_R', 'lutut_L', 'lutut_R'] as const;
+function addFix(g: THREE.BufferGeometry, joint: (typeof JOINTS)[number], y: number, soft: number) {
+  const p = g.attributes.position;
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = JOINTS.map((j) => {
+    const a = new Float32Array(p.count * 3);
+    if (j === joint) for (let i = 0; i < p.count; i++) { const t = ease(p.getY(i), y - soft, y + soft), w = 4 * t * (1 - t); a[i * 3 + 1] = (p.getY(i) - y) * w; a[i * 3 + 2] = p.getZ(i) * w; }
+    return new THREE.BufferAttribute(a, 3);
+  });
+  return nameShapes(g, JOINTS);
+}
+/** Besarnya koreksi dari sudut tekuk sendi. */
+const fixAt = (half: number) => Math.min(0.75, 1 / Math.max(0.3, Math.abs(half)) - 1);
 
 function bodyParts(l: Look): Part[] {
   const parts: Part[] = [];
-  const add = (name: string, geo: THREE.BufferGeometry, w: Weights, line = true) => parts.push({ name, geo: weigh(geo, w), line });
+  const add = (name: string, geo: THREE.BufferGeometry, w: Weights, line = true) => { flag(geo, 'kind', kindOf(name, l.sandal)); parts.push({ name, geo: weigh(geo, w), line }); };
   const belly = l.belly ?? 0;
 
   // Kepala
-  const face = loft([
-    { y: 1.765, rx: 0.08, rz: 0.085 }, { y: 1.74, rx: 0.13, rz: 0.135 }, { y: 1.68, rx: 0.163, rz: 0.165 }, { y: 1.6, rx: 0.168, rz: 0.168 }, { y: 1.53, rx: 0.158, rz: 0.16, z: 0.004 },
-    { y: 1.475, rx: 0.128, rz: 0.135, z: 0.01 }, { y: 1.44, rx: 0.075, rz: 0.085, z: 0.014 },
-  ], l.skin, 14);
-  add('wajah', join(face, ball(0, 1.575, 0.172, 0.03, 0.026, 0.028, l.skin, 7, 5)), rigid('head'));
-  add('leher', loft([{ y: 1.47, rx: 0.062, rz: 0.062 }, { y: 1.34, rx: 0.07, rz: 0.068 }], l.skin, 10), rigid('neck'), false);
+  add('wajah', sculptFace(l.skin, !!l.hijab || !!l.long), rigid('head'));
+  add('leher', loft([{ y: 1.5, rx: 0.05, rz: 0.052 }, { y: 1.44, rx: 0.052, rz: 0.056 }, { y: 1.34, rx: 0.066, rz: 0.066 }], l.skin, 12), rigid('neck'), false);
   if (!l.hijab) for (const [s, k] of [['L', 1], ['R', -1]] as const) add(`telinga_${s}`, ball(0.17 * k, 1.585, -0.005, 0.022, 0.042, 0.032, l.skin, 6, 4), rigid('head'));
 
   if (l.hijab) {
@@ -166,12 +243,13 @@ function bodyParts(l: Look): Part[] {
     const curls: THREE.BufferGeometry[] = [];
     const rows: [number, number, number, number][] = l.peci ? [[1.63, 0.158, 9, 0.034], [1.575, 0.158, 9, 0.036], [1.52, 0.145, 7, 0.034], [1.475, 0.12, 5, 0.03]]
       : [[1.7, 0.145, 11, 0.042], [1.64, 0.162, 11, 0.04], [1.58, 0.16, 9, 0.038], [1.52, 0.146, 7, 0.036]];
-    rows.forEach(([y, r, n, s], j) => {
+    rows.forEach(([y, r, count, s], j) => {
+      const n = Q < 0.2 ? 3 : Q < 0.6 ? Math.ceil(count / 2) : count;
       const spread = l.peci ? 1.25 - j * 0.12 : 1.6 - j * 0.12;
       for (let i = 0; i < n; i++) {
         const a = Math.PI + (i / (n - 1) - 0.5) * 2 * spread;
         const wob = ((i * 7 + j * 3) % 5) * 0.003;
-        curls.push(finish(new THREE.IcosahedronGeometry(s * 1.12 + wob, 0).rotateY(i).translate(Math.sin(a) * r, y + wob, Math.cos(a) * r), l.hair));
+        curls.push(finish(new THREE.IcosahedronGeometry(s * 1.12 + wob, Q < 0.9 ? 0 : 2).rotateY(i).translate(Math.sin(a) * r, y + wob, Math.cos(a) * r), l.hair, 1, [Math.max(1, Math.round(s * 70)), s * 35]));
       }
     });
     add('rambut_keriting_belakang', join(...curls), rigid('head'), false);
@@ -202,11 +280,11 @@ function bodyParts(l: Look): Part[] {
   if (!l.hijab) {
     add('kerah', join(
       loft([{ y: 1.405, rx: 0.078, rz: 0.078 }, { y: 1.365, rx: 0.098, rz: 0.092 }], l.collar, 14),
-      ...[1, -1].map((k) => ball(0.045 * k, 1.352, 0.09, 0.044, 0.03, 0.014, l.collar, 7, 5, [-0.45, 0, 0.5 * k])),
+      ...[1, -1].map((k) => ball(0.042 * k, 1.356, 0.092, 0.04, 0.017, 0.006, l.collar, 10, 6, [-0.6, 0.25 * k, 0.62 * k])),
     ), rigid('chest'));
   }
   const buttons = [1.26, 1.17, 1.08, 0.98, 0.89].map((y) => ball(0, y, frontOf(shirt, y) + 0.002, 0.011, 0.011, 0.006, l.collar, 5, 3));
-  add('kancing', join(...buttons), (_x, y) => { const t = ease(y, 0.94, 1.16); return [['chest', t], ['hip', 1 - t]]; }, false);
+  if (Q >= 0.6) add('kancing', join(...buttons), (_x, y) => { const t = ease(y, 0.94, 1.16); return [['chest', t], ['hip', 1 - t]]; }, false);
 
   for (const [s, k] of [['L', 1], ['R', -1]] as const) {
     const arm = `lengan_atas_${s}`, fore = `lengan_bawah_${s}`, hand = `tangan_${s}`;
@@ -217,6 +295,7 @@ function bodyParts(l: Look): Part[] {
       const sh = ease(y, 1.3, 1.37) * 0.5, t = ease(y, 0.98, 1.08);
       return Math.abs(x) < 0.17 ? [[`bahu_${s}`, 0.6], [arm, 0.4]] : [[`bahu_${s}`, sh], [arm, t * (1 - sh)], [fore, (1 - t) * (1 - sh)]];
     });
+    addFix(parts.at(-1)!.geo, `siku_${s}`, 1.03, 0.05);
     add(`manset_${s}`, loft([{ y: 0.852, rx: 0.05, rz: 0.052, x: 0.245 * k }, { y: 0.812, rx: 0.051, rz: 0.053, x: 0.245 * k }], l.collar, 10), rigid(fore));
     add(`telapak_${s}`, loft([{ y: 0.82, rx: 0.026, rz: 0.03, x: 0.245 * k }, { y: 0.78, rx: 0.027, rz: 0.046, x: 0.246 * k }, { y: 0.735, rx: 0.025, rz: 0.048, x: 0.247 * k }, { y: 0.71, rx: 0.02, rz: 0.042, x: 0.247 * k }], l.skin, 8), rigid(hand));
     const digits: THREE.BufferGeometry[] = [];
@@ -226,13 +305,15 @@ function bodyParts(l: Look): Part[] {
         const g = new THREE.CapsuleGeometry(r, Math.hypot(v[0] - u[0], v[1] - u[1], v[2] - u[2]), 1, 5);
         const d = new THREE.Vector3(v[0] - u[0], v[1] - u[1], v[2] - u[2]).normalize();
         g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)).translate((u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2);
-        digits.push(weigh(finish(g, l.skin), rigid(bone)));
+        digits.push(weigh(flag(finish(g, l.skin), 'kind', 0), rigid(bone)));
       };
       seg(p, q, a); seg(q, end, b);
     };
-    FINGERS.forEach((f, i) => { const q = AT.get(`${f}_2_${s}`)!; digit(`${f}_1_${s}`, `${f}_2_${s}`, [q[0], q[1] - [0.032, 0.036, 0.028][i], q[2]], 0.0135); });
+    // Dari jauh jari cukup satu gumpalan.
+    if (Q < 0.6) digits.push(weigh(flag(ball(0.247 * k, 0.685, 0.006, 0.016, 0.045, 0.034, l.skin, 7, 6), 'kind', 0), rigid(hand)));
+    else FINGERS.forEach((f, i) => { const q = AT.get(`${f}_2_${s}`)!; digit(`${f}_1_${s}`, `${f}_2_${s}`, [q[0], q[1] - [0.032, 0.036, 0.028][i], q[2]], 0.0135); });
     const j = AT.get(`jempol_2_${s}`)!;
-    digit(`jempol_1_${s}`, `jempol_2_${s}`, [j[0], j[1] - 0.026, j[2] + 0.01], 0.014);
+    if (Q >= 0.6) digit(`jempol_1_${s}`, `jempol_2_${s}`, [j[0], j[1] - 0.026, j[2] + 0.01], 0.014);
     parts.push({ name: `jari_${s}`, geo: join(...digits), line: true });
 
     const thigh = `paha_${s}`, shin = `betis_${s}`, foot = `kaki_${s}`;
@@ -240,8 +321,12 @@ function bodyParts(l: Look): Part[] {
       { y: 0.87, rx: 0.08, rz: 0.1, x: 0.085 * k }, { y: 0.76, rx: 0.092, rz: 0.108, x: 0.096 * k }, { y: 0.6, rx: 0.08, rz: 0.092, x: 0.1 * k }, { y: 0.51, rx: 0.073, rz: 0.08, x: 0.1 * k },
       { y: 0.43, rx: 0.071, rz: 0.076, x: 0.1 * k }, { y: 0.28, rx: 0.068, rz: 0.073, x: 0.1 * k }, { y: 0.12, rx: 0.066, rz: 0.07, x: 0.1 * k },
     ], l.bottom, 10), (x, y, z) => { const up = ease(y, 0.74, 0.88); return [['hip', up] as [string, number], ...chain(thigh, shin, 0.47, 0.06)(x, y, z).map(([b, w]) => [b, w * (1 - up)] as [string, number])]; });
+    if (!l.sarung) addFix(parts.at(-1)!.geo, `lutut_${s}`, 0.47, 0.06);
     add(`pergelangan_kaki_${s}`, loft([{ y: 0.3, rx: 0.045, rz: 0.048, x: 0.1 * k }, { y: 0.07, rx: 0.036, rz: 0.042, x: 0.1 * k }], l.skin, 8), rigid(shin), !!l.sarung);
-    add(`kaki_${s}`, join(
+    if (l.sandal) {
+      add(`kakikulit_${s}`, loft([{ y: 0.095, rx: 0.032, rz: 0.042, x: 0.1 * k, z: 0.0 }, { y: 0.065, rx: 0.036, rz: 0.075, x: 0.1 * k, z: 0.03 }, { y: 0.036, rx: 0.042, rz: 0.108, x: 0.102 * k, z: 0.045 }, { y: 0.02, rx: 0.042, rz: 0.11, x: 0.102 * k, z: 0.045 }], l.skin, 12), rigid(foot));
+      add(`kaki_${s}`, join(loft([{ y: 0.021, rx: 0.05, rz: 0.125, x: 0.102 * k, z: 0.045 }, { y: 0.001, rx: 0.049, rz: 0.123, x: 0.102 * k, z: 0.045 }], l.shoes, 14), curve([[0.06 * k, 0.018, 0.045], [0.078 * k, 0.066, 0.075], [0.1 * k, 0.05, 0.12], [0.126 * k, 0.064, 0.075], [0.144 * k, 0.018, 0.045]], 0.008, l.shoes, 8, 5)), rigid(foot));
+    } else add(`kaki_${s}`, join(
       loft([{ y: 0.095, rx: 0.038, rz: 0.05, x: 0.1 * k, z: 0.0 }, { y: 0.07, rx: 0.05, rz: 0.09, x: 0.1 * k, z: 0.03 }, { y: 0.035, rx: 0.057, rz: 0.12, x: 0.102 * k, z: 0.045 }, { y: 0.004, rx: 0.056, rz: 0.118, x: 0.102 * k, z: 0.045 }], l.shoes, 10),
     ), rigid(foot));
   }
@@ -276,19 +361,85 @@ function pencil(l: Look): THREE.BufferGeometry[] {
     lines.push([[[0.2 * k, 1.05, 0.05], [0.236 * k, 1.036, 0.062], [0.268 * k, 1.046, 0.046]], rigid(`lengan_atas_${s}`)]);
     lines.push([[[0.212 * k, 1.012, 0.052], [0.24 * k, 1.004, 0.061], [0.262 * k, 1.012, 0.05]], rigid(`lengan_bawah_${s}`)]);
   }
-  return lines.map(([p, w]) => weigh(curve(p, 0.0032, GRAPHITE, 5, 3), w));
+  return lines.map(([p, w]) => weigh(flag(curve(p, 0.0032, GRAPHITE, 5, 3), 'kind', 1), w));
 }
 
-const toon = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
-  t.needsUpdate = true;
-  return t;
-})();
+/** Kepala digambar besar lalu dikecilkan lewat tulangnya, supaya proporsinya wajar tanpa mengubah animasi. */
+const HEAD = new THREE.Vector3(0.7, 0.8, 0.76);
+/** Kelopak mata: lembaran tipis di atas bola mata yang turun saat berkedip. */
+function eyelid(skin: string) {
+  const make = (edge: number) => {
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = 12, m = 5;
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) {
+      const a = (i / n) * 2 - 1, h = Math.sqrt(1 - a * a * 0.985), x = LID.rx * a, y = LID.ry * h * (0.98 + (edge - 0.98) * (j / m));
+      pos.push(x, y, LID.rz * Math.sqrt(Math.max(0.02, 1 - (x / LID.rx) ** 2 * 0.985 - (y / LID.ry) ** 2)) + 0.0008); uv.push(i / n / 2, j / m / 4);
+      if (i < n && j < m) { const p = j * (n + 1) + i; idx.push(p, p + n + 1, p + 1, p + 1, p + n + 1, p + n + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    return finish(g, skin);
+  };
+  return [make(LID.open), make(LID.shut)] as const;
+}
+/** Bagian wajah yang menempel di tulang kepala. Letaknya sebelum kepala dikecilkan, semuanya punya blendshape yang sama. */
+function features(look: Look): { name: string; geo: THREE.BufferGeometry; x: number; y: number; z: number }[] {
+  const out: { name: string; geo: THREE.BufferGeometry; x: number; y: number; z: number }[] = [];
+  const add = (name: string, x: number, y: number, z: number, ...list: [Parameters<typeof addShapes>[1], THREE.BufferGeometry, THREE.BufferGeometry?][]) => out.push({ name, x, y, z, geo: nameShapes(join(...list.map(([part, g, shut]) => addShapes(g, part, [x, y, z], shut))), SHAPES) });
+  const lash = `#${new THREE.Color(look.hair).lerp(new THREE.Color('#1a1310'), 0.6).getHexString()}`, lid = `#${new THREE.Color(look.skin).multiplyScalar(0.78).getHexString()}`;
+  for (const [s, k] of [['L', 1], ['R', -1]] as const) {
+    add(`mata_${s}`, EYE[0] * k, EYE[1], 0.1475,
+      ['mata', join(ball(0, 0, 0, 0.0245, 0.0145, 0.011, '#e9e2d8', 12, 8), ball(-0.0015 * k, 0, 0.0055, 0.0118, 0.0122, 0.0068, '#2b1a10', 10, 7), ball(-0.0015 * k + 0.004, 0.0045, 0.0118, 0.0026, 0.0026, 0.0015, '#ffffff', 5, 3))],
+      ['buluAtas', curve([[-0.027, -0.002, -0.001], [-0.012, 0.0125, 0.0065], [0.01, 0.0135, 0.0065], [0.027, 0.001, -0.002]], 0.0032, lash, 8, 4)], ['buluBawah', curve([[-0.026, -0.003, -0.001], [0, -0.0145, 0.005], [0.026, -0.002, -0.002]], 0.0026, lid, 6, 4)]);
+    const [open, shut] = eyelid(`#${new THREE.Color(look.skin).multiplyScalar(0.9).getHexString()}`);
+    add(`kelopak_${s}`, EYE[0] * k, EYE[1], 0.1475, ['kelopak', open, shut]);
+    add(`alis_${s}`, 0.054 * k, 1.65, 0.1625, ['alis', join(ball(-0.008 * k, 0.001, 0.001, 0.019, 0.0062, 0.004, look.hair, 8, 5, [0, 0, 0.16 * k]), ball(0.017 * k, 0.001, -0.004, 0.017, 0.0042, 0.0035, look.hair, 8, 5, [0, 0.3 * k, -0.2 * k])).rotateY(0.3 * k)]);
+  }
+  if (look.kumis) add('kumis', 0, 1.533, 0.1665, ['kumis', join(ball(0.021, 0, 0, 0.027, 0.0085, 0.009, look.hair, 9, 6, [0, 0.35, -0.24]), ball(-0.021, 0, 0, 0.027, 0.0085, 0.009, look.hair, 9, 6, [0, -0.35, 0.24]))]);
+  // Mulut: dua garis bibir, rongga, dan gigi yang pipih saat tertutup lalu dibuka oleh jawOpen.
+  const lip = `#${new THREE.Color(look.skin).multiplyScalar(0.3).getHexString()}`, line = (y: number): Vec[] => [[-0.031, y, -0.0055], [-0.016, y, -0.0008], [0, y, 0.0002], [0.016, y, -0.0008], [0.031, y, -0.0055]];
+  add('mulut', 0, LIPS, 0.1675, ['bibirAtas', curve(line(0.0003), 0.0018, lip, 12, 4)], ['bibirBawah', curve(line(-0.0003), 0.0018, lip, 12, 4)], ['rongga', ball(0, 0, -0.002, 0.03, 0.0008, 0.0035, '#3d1713', 16, 8)], ['gigi', ball(0, 0.0002, -0.0004, 0.0185, 0.0006, 0.0028, '#e6ddd0', 12, 6)]);
+  return out;
+}
 
+/** Warga dalam satu mesh, wajahnya ikut menempel di tulang kepala. Dipakai bersama banyak orang di people.ts. */
+export function personGeometry(look: Look, detail: number): THREE.BufferGeometry {
+  Q = detail;
+  const face = detail > 0.5;
+  /** Bentuk bicara dan kedip, disimpan sebagai atribut karena warga digambar sebagai instance. Senyum tipisnya langsung dipanggang. */
+  const shapes = (g: THREE.BufferGeometry) => {
+    const list = g.morphAttributes.position as THREE.BufferAttribute[] | undefined, own = list?.length === SHAPES.length;
+    g.morphAttributes = {}; g.morphTargetsRelative = false;
+    if (!face) return g;
+    const p = g.attributes.position, sum = (w: Partial<Record<(typeof SHAPES)[number], number>>) => { const a = new Float32Array(p.count * 3); if (own) for (const [k, v] of Object.entries(w)) { const d = list![SHAPES.indexOf(k as (typeof SHAPES)[number])].array; for (let i = 0; i < a.length; i++) a[i] += d[i] * v; } return new THREE.BufferAttribute(a, 3); };
+    g.setAttribute('talk', sum({ jawOpen: 0.6 })); g.setAttribute('wink', sum({ eyeBlinkLeft: 1, eyeBlinkRight: 1 }));
+    if (own) { const s = sum({ mouthSmileLeft: 0.5, mouthSmileRight: 0.5 }).array; for (let i = 0; i < s.length; i++) p.array[i] += s[i]; }
+    return g;
+  };
+  const slots: Record<string, number> = { kemeja: 1, lengan: 1, kerah: 1, manset: 1, celana: 2, sarung: 2, kerudung: 3 };
+  // Dari kejauhan detail kecil hanya jadi titik yang berkedip, jadi dibuang.
+  const tiny = detail < 0.2 ? /^(telinga|kerah|manset|pergelangan|jari|kancing|simpul)/ : /^$/;
+  const all = bodyParts(look).filter((p) => !tiny.test(p.name)).map((p) => flag(shapes(p.geo), 'slot', slots[p.name.split('_')[0]] ?? 0));
+  if (face) for (const f of features(look)) all.push(flag(weigh(flag(shapes(f.geo).translate(f.x, f.y, f.z), 'kind', kindOf(f.name)), rigid('head')), 'slot', 0));
+  Q = 1;
+  return pack(mergeVertices(join(...all), 1e-4));
+}
+/** WebGL hanya memberi 16 atribut. Warga memakai dua tulang per titik, jadi jenis permukaan dan slot warna menumpang di sisa bobotnya. */
+export function pack(g: THREE.BufferGeometry) {
+  const w = g.attributes.skinWeight, kind = g.attributes.kind, slot = g.attributes.slot;
+  for (let i = 0; i < w.count; i++) w.setXYZW(i, w.getX(i), w.getY(i), kind.getX(i), slot.getX(i));
+  return g.deleteAttribute('kind').deleteAttribute('slot');
+}
 export interface Character {
   root: THREE.Group; skeleton: THREE.Skeleton; clips: Record<ClipName, THREE.AnimationClip>;
-  play(name: ClipName, fade?: number): void; speed(v: number): void; update(dt: number): void; current: ClipName;
+  /** Ambil tulang untuk diubah IK. Posenya dikembalikan sebelum animasi berikutnya, karena mixer tidak menulis ulang nilai yang tidak berubah. */
+  keep(name: string): THREE.Bone;
+  /** Seberapa kuat satu gerakan sedang berlaku, 0 sampai 1. */
+  weight(name: ClipName): number;
+  /** Ekspresi, ucapan, dan kedipan. */
+  face: Face;
+  /** Mesh yang dihitung di statistik dan disorot satu per satu. */
+  meshes(): THREE.Mesh[];
+  play(name: ClipName, fade?: number): void; speed(v: number): void; /** `alive` waktu untuk wajah kalau berbeda dari waktu animasi badan. */ update(dt: number, alive?: number): void; current: ClipName;
 }
 export type ClipName = 'diam' | 'jalan' | 'lari' | 'ekspresi_120' | 'bicara' | 'lihat' | 'kerja' | 'aduk' | 'angkut' | 'duduk';
 
@@ -305,63 +456,83 @@ export function makeCharacter(look: Look, separate = false, exporting = false): 
   root.add(bones[0]);
   root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
+  bones[INDEX.get('head')!].scale.copy(HEAD);
 
-  const mat = exporting ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }) : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toon });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   mat.name = 'warna';
   const ink = new THREE.MeshBasicMaterial({ color: GRAPHITE });
   ink.name = 'grafit';
+  const face = new Face(((look.scale ?? 1) * 7.7 + look.shirt.charCodeAt(2) * 0.137) % 1);
   const skin = (name: string, g: THREE.BufferGeometry, m: THREE.Material) => {
     const mesh = new THREE.SkinnedMesh(g, m);
     mesh.name = name;
     mesh.frustumCulled = false;
+    mesh.castShadow = mesh.receiveShadow = true;
     root.add(mesh);
     mesh.bind(skeleton, new THREE.Matrix4());
+    const n = g.morphAttributes.position?.length;
+    if (n === SHAPES.length) mesh.morphTargetInfluences = face.out;
+    else if (n) {
+      const now = mesh.morphTargetInfluences = [0, 0, 0, 0], low = ['lengan_bawah_L', 'lengan_bawah_R', 'betis_L', 'betis_R'].map((b) => bones[INDEX.get(b)!]);
+      // Dibaca tepat sebelum digambar, jadi sudah termasuk tekukan dari IK.
+      mesh.onBeforeRender = mesh.onBeforeShadow = () => low.forEach((b, i) => { now[i] = fixAt(b.quaternion.w); });
+    }
   };
   const parts = bodyParts(look);
   if (separate) for (const p of parts) skin(p.name, p.geo, mat);
-  else skin('badan', join(...parts.map((p) => p.geo)), mat);
-  skin('garis_grafit', join(...parts.filter((p) => p.line && (separate || !/^(jari|telapak|manset|kerah|kaki|telinga)/.test(p.name))).map((p) => outline(p.geo, p.name.startsWith('jari') ? 0.0035 : 0.006)), ...pencil(look)), ink);
+  // Wajah dan bagian yang bersendi tetap mesh sendiri supaya blendshape-nya bisa digerakkan.
+  else {
+    const bend = (p: Part) => p.geo.morphAttributes.position?.length === JOINTS.length;
+    skin('wajah', parts.find((p) => p.name === 'wajah')!.geo, mat);
+    skin('sendi', nameShapes(join(...parts.filter(bend).map((p) => p.geo)), JOINTS), mat);
+    skin('badan', join(...parts.filter((p) => p.name !== 'wajah' && !bend(p)).map((p) => p.geo)), mat);
+  }
+  // Garis grafit hanya ikut di berkas model. Di dalam game bentuknya sudah terbaca dari cahaya dan bayangan.
+  if (exporting) skin('garis_grafit', join(...parts.filter((p) => p.line && (separate || !/^(jari|telapak|manset|kerah|kaki|telinga)/.test(p.name))).map((p) => outline(p.geo, p.name.startsWith('jari') ? 0.0035 : 0.006)), ...pencil(look)), ink);
 
-  // Bagian wajah yang bergerak menempel di tulang kepala, supaya bisa berkedip dan berekspresi.
+  // Bagian wajah yang bergerak menempel di tulang kepala, dan memakai nilai blendshape yang sama dengan wajahnya.
   const head = bones[INDEX.get('head')!];
   const feature = (name: string, g: THREE.BufferGeometry, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(g, mat);
-    m.name = name;
+    const m = new THREE.Mesh(flag(g, 'kind', kindOf(name)), mat);
+    m.name = name; m.receiveShadow = true; m.morphTargetInfluences = face.out;
     m.position.set(x, y - 1.43, z);
     head.add(m);
   };
-  for (const [s, k] of [['L', 1], ['R', -1]] as const) {
-    feature(`mata_${s}`, join(
-      ball(0, 0, 0, 0.034, 0.039, 0.014, GRAPHITE, 10, 4), ball(0, -0.002, 0.003, 0.03, 0.034, 0.014, '#fffdf6', 10, 4),
-      ball(-0.004 * k, -0.002, 0.013, 0.016, 0.02, 0.007, '#2a1a12', 8, 5), ball(-0.004 * k + 0.006, 0.007, 0.019, 0.005, 0.006, 0.003, '#ffffff', 5, 3),
-    ), 0.064 * k, 1.612, 0.147);
-    feature(`alis_${s}`, curve([[-0.035, -0.004, 0], [0, 0.006, 0.005], [0.035, -0.004, -0.004]], look.kumis ? 0.01 : 0.0075, look.hair, 6), 0.066 * k, 1.672, 0.158);
-  }
-  if (look.kumis) feature('kumis', join(ball(0.032, 0, 0, 0.04, 0.014, 0.014, look.hair, 8, 5, [0, 0.35, -0.22]), ball(-0.032, 0, 0, 0.04, 0.014, 0.014, look.hair, 8, 5, [0, -0.35, 0.22])), 0, 1.543, 0.163);
-  const lip = '#6d3428';
-  feature('mulut_senyum', curve([[-0.045, 0.012, -0.012], [-0.022, -0.006, 0], [0.022, -0.006, 0], [0.045, 0.012, -0.012]], 0.005, lip), 0, 1.51, 0.157);
-  feature('mulut_datar', curve([[-0.03, -0.004, -0.005], [0, 0.002, 0], [0.03, -0.003, -0.005]], 0.005, lip), 0, 1.508, 0.156);
-  feature('mulut_buka', join(ball(0, 0, 0, 0.034, 0.026, 0.01, '#5a231d', 8, 5), ball(0, -0.011, 0.005, 0.02, 0.01, 0.007, '#d0705f', 8, 5)), 0, 1.503, 0.15);
+  for (const f of features(look)) feature(f.name, f.geo, f.x, f.y, f.z);
 
   const s = look.scale ?? 1;
   bones[0].scale.setScalar(s);
 
-  const clips = makeClips();
+  const clips = makeClips(), held = new Map<THREE.Bone, THREE.Quaternion>();
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(Object.entries(clips).map(([k, v]) => [k, mixer.clipAction(v)])) as Record<ClipName, THREE.AnimationAction>;
+  const base = SHAPES.map(() => 0);
+  /** Nilai wajah dari klip yang sedang berjalan, dicampur menurut bobotnya. */
+  const sample = () => {
+    base.fill(0);
+    for (const [k, a] of Object.entries(actions)) {
+      const w = a.isRunning() ? a.getEffectiveWeight() : 0, list = w > 0.001 ? CURVES.get(clips[k as ClipName]) : undefined;
+      if (!list) continue;
+      const t = a.time * FPS, i = Math.min(list.length - 1, Math.floor(t)), n = list[Math.min(list.length - 1, i + 1)], f = t - i;
+      for (let s = 0; s < base.length; s++) base[s] += (list[i][s] + (n[s] - list[i][s]) * f) * w;
+    }
+  };
   const ch: Character = {
-    root, skeleton, clips, current: 'diam',
+    root, skeleton, clips, face, current: 'diam',
+    meshes() { const out: THREE.Mesh[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; },
     play(name, fade = 0.2) {
       if (name === ch.current) return;
       actions[ch.current].fadeOut(fade);
       actions[name].reset().fadeIn(fade).play();
       ch.current = name;
     },
+    weight(name) { return actions[name].isRunning() ? actions[name].getEffectiveWeight() : 0; },
     speed(v) { actions[ch.current].timeScale = v; },
-    update(dt) { mixer.update(dt); },
+    keep(name) { const b = bones[INDEX.get(name)!]; if (!held.has(b)) held.set(b, b.quaternion.clone()); return b; },
+    update(dt, alive = dt) { held.forEach((q, b) => b.quaternion.copy(q)); held.clear(); mixer.update(dt); sample(); face.update(Math.max(0, alive), base); },
   };
   actions.diam.play();
-  mixer.update(0);
+  ch.update(0);
   return ch;
 }
 
@@ -376,15 +547,28 @@ function bake(name: string, frames: number, at: (f: number) => Frame): THREE.Ani
   const q = new THREE.Quaternion(), e = new THREE.Euler();
   const tracks: THREE.KeyframeTrack[] = BONES.map(([b]) => new THREE.QuaternionKeyframeTrack(`${b}.quaternion`, times, list.flatMap((f) => q.setFromEuler(e.set(...(f.pose[b] ?? [0, 0, 0]), 'ZXY')).toArray())));
   tracks.push(new THREE.VectorKeyframeTrack('hip.position', times, list.flatMap((f) => [0, 0.86 + (f.hipY ?? 0), 0])));
-  for (const [s, k] of [['L', 1], ['R', -1]] as const) {
-    tracks.push(new THREE.VectorKeyframeTrack(`mata_${s}.scale`, times, list.flatMap((f) => [1, 1 - 0.92 * (f.blink ?? 0), 1])));
-    tracks.push(new THREE.VectorKeyframeTrack(`alis_${s}.position`, times, list.flatMap((f) => [0.066 * k, 0.242 + (f.brow ?? 0) * 0.018, 0.158])));
-    tracks.push(new THREE.QuaternionKeyframeTrack(`alis_${s}.quaternion`, times, list.flatMap((f) => q.setFromEuler(e.set(0, 0.35 * k, (f.angry ?? 0) * 0.42 * k, 'XYZ')).toArray())));
-  }
-  for (const m of ['senyum', 'datar', 'buka'] as const) {
-    tracks.push(new THREE.VectorKeyframeTrack(`mulut_${m}.scale`, times, list.flatMap((f) => { const v = (f.mouth ?? 'senyum') === m ? 1 : 0.001; return [v, v, v]; }), THREE.InterpolateDiscrete));
-  }
-  return new THREE.AnimationClip(name, frames / FPS, tracks);
+  // Wajah disimpan sebagai kurva terpisah, dicampur dengan ekspresi dan ucapan oleh Face. Mulut dirata-rata supaya rahangnya halus.
+  const soft = (i: number, m: string) => { let sum = 0; for (let d = -2; d <= 2; d++) sum += (list[(i + d + list.length) % list.length].mouth ?? 'senyum') === m ? 0.2 : 0; return sum; };
+  const curves = list.map((f, i) => fromFrame(soft(i, 'senyum'), soft(i, 'buka'), f.blink ?? 0, f.brow ?? 0, f.angry ?? 0));
+  const clip = new THREE.AnimationClip(name, frames / FPS, tracks);
+  CURVES.set(clip, curves);
+  return clip;
+}
+const CURVES = new WeakMap<THREE.AnimationClip, number[][]>();
+/** Klip lengkap untuk berkas GLB: kurva wajah dan koreksi sendi ditulis sebagai track biasa. */
+export function exportClips(ch: Character): THREE.AnimationClip[] {
+  return Object.values(ch.clips).map((clip) => {
+    const out = clip.clone(), list = CURVES.get(clip)!, times = list.map((_, i) => i / FPS);
+    for (const m of ch.meshes()) {
+      const n = m.morphTargetInfluences?.length;
+      if (n === SHAPES.length) SHAPES.forEach((s, k) => { if (list.some((v) => v[k] > 0.001)) out.tracks.push(new THREE.NumberKeyframeTrack(`${m.name}.morphTargetInfluences[${s}]`, times, list.map((v) => v[k]))); });
+      else if (n) JOINTS.forEach((j, k) => {
+        const low = clip.tracks.find((t) => t.name === `${['lengan_bawah_L', 'lengan_bawah_R', 'betis_L', 'betis_R'][k]}.quaternion`)!;
+        if (m.name === 'sendi' || m.name === `${k < 2 ? 'lengan' : 'celana'}_${j.slice(-1)}`) out.tracks.push(new THREE.NumberKeyframeTrack(`${m.name}.morphTargetInfluences[${j}]`, times, times.map((_, i) => fixAt(low.values[i * 4 + 3]))));
+      });
+    }
+    return out;
+  });
 }
 
 const curl = (side: 'L' | 'R', amount: number, index = amount): Pose => {
@@ -495,23 +679,21 @@ function makeClips(): Record<ClipName, THREE.AnimationClip> {
   });
 }
 
-// ---------- Versi ringan untuk orang lewat ----------
-export function crowdShapes() {
-  const torso = loft([{ y: 1.4, rx: 0.08, rz: 0.08 }, { y: 1.34, rx: 0.19, rz: 0.115 }, { y: 1.12, rx: 0.185, rz: 0.13 }, { y: 0.79, rx: 0.212, rz: 0.165 }], '#ffffff', 9);
-  // Titik nol di bahu, supaya lengan berayun sendiri.
-  const arm = join(
-    loft([{ y: 0.03, rx: 0.055, rz: 0.06 }, { y: -0.26, rx: 0.052, rz: 0.054 }], '#ffffff', 6),
-    loft([{ y: -0.24, rx: 0.04, rz: 0.042 }, { y: -0.5, rx: 0.032, rz: 0.034, z: 0.03 }], '#b97f57', 6), ball(0, -0.55, 0.035, 0.036, 0.05, 0.04, '#b97f57', 5, 4),
-  );
-  const head = join(
-    loft([{ y: 1.76, rx: 0.1, rz: 0.1 }, { y: 1.66, rx: 0.16, rz: 0.16 }, { y: 1.54, rx: 0.15, rz: 0.155 }, { y: 1.44, rx: 0.07, rz: 0.08 }, { y: 1.36, rx: 0.06, rz: 0.06 }], '#b97f57', 9),
-    loft([{ y: 1.81, rx: 0.08, rz: 0.08, z: -0.01 }, { y: 1.76, rx: 0.15, rz: 0.15, z: -0.01 }, { y: 1.67, rx: 0.172, rz: 0.15, z: -0.035 }, { y: 1.55, rx: 0.145, rz: 0.1, z: -0.075 }], '#241c18', 9),
-    ...[1, -1].map((k) => ball(0.06 * k, 1.61, 0.152, 0.015, 0.02, 0.01, '#1c1512', 5, 4)),
-  );
-  // Titik nol di pangkal paha, supaya kaki berayun dari pinggul.
-  const leg = join(
-    loft([{ y: 0.06, rx: 0.09, rz: 0.11 }, { y: -0.35, rx: 0.072, rz: 0.08 }, { y: -0.7, rx: 0.06, rz: 0.065 }], '#ffffff', 7),
-    loft([{ y: -0.69, rx: 0.05, rz: 0.08, z: 0.02 }, { y: -0.775, rx: 0.055, rz: 0.115, z: 0.045 }], '#3a2c24', 7),
-  );
-  return { body: join(torso, head), arm, leg };
+/** Gerakan tambahan khusus warga. */
+export function townClips(): Record<string, THREE.AnimationClip> {
+  const walk = gait(28, 0.36, 0.36, 0.22, 0.03), slow = gait(32, 0.28, 0.1, 0.2, 0.1), child = gait(16, 0.6, 0.75, 1.1, 0.12);
+  const only = (name: string, n: number, f: (i: number) => Frame) => bake(name, n, f);
+  return {
+    jalan: only('jalan', 28, walk), lari: only('lari', 16, child),
+    dorong: only('dorong', 32, (f) => { const g = slow(f); return { ...g, pose: { ...g.pose, lengan_atas_L: [-0.75, 0, 0.1], lengan_atas_R: [-0.75, 0, -0.1], lengan_bawah_L: [-0.5, 0, 0], lengan_bawah_R: [-0.5, 0, 0] } }; }),
+    payung: only('payung', 28, (f) => { const g = walk(f); return { ...g, pose: { ...g.pose, lengan_atas_R: [-0.55, 0, -0.12], lengan_bawah_R: [-1.75, 0, 0.1] } }; }),
+    bawa: only('bawa', 28, (f) => { const g = walk(f), s = Math.sin((f / 28) * Math.PI * 2); return { ...g, pose: { ...g.pose, lengan_atas_R: [0.02 - s * 0.08, 0, -0.14], lengan_bawah_R: [-0.1, 0, 0] } }; }),
+    diam: only('diam', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: s * 0.003, pose: { ...REST, hip: [0, 0, 0.02 * s], chest: [s * 0.018, 0.03 * s, -0.02 * s], head: [-s * 0.02, s * 0.35, 0] } }; }),
+    bicara: only('bicara', 96, (f) => { const a = (f / 96) * Math.PI * 2, s = Math.sin(a), n = Math.sin(a * 3), lift = 0.5 + 0.5 * Math.sin(a - 0.8); return { hipY: s * 0.003, pose: { ...REST, chest: [0.03, s * 0.08, 0], head: [n * 0.07, s * 0.12, s * 0.05], lengan_atas_R: [-0.3 - lift * 0.4, 0, -0.2], lengan_bawah_R: [-0.7 * lift - 0.4 - n * 0.22, 0, 0.1], lengan_atas_L: [0.02, 0, 0.14] } }; }),
+    duduk: only('duduk', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: -0.4, pose: { ...REST, chest: [0.06 + s * 0.02, 0, 0], head: [0, s * 0.35, 0], paha_L: [-1.45, 0, 0.12], paha_R: [-1.45, 0, -0.12], betis_L: [1.35, 0, 0], betis_R: [1.35, 0, 0], lengan_atas_L: [-0.7, 0, 0.08], lengan_atas_R: [-0.7, 0, -0.08], lengan_bawah_L: [-0.6, 0, 0], lengan_bawah_R: [-0.6, 0, 0] } }; }),
+    // Menyapu: badan condong, kedua tangan di gagang, berayun dari kanan ke kiri.
+    sapu: only('sapu', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 2); return { hipY: -0.03, pose: { ...REST, hip: [0.2, s * 0.14, 0], chest: [0.24, s * 0.22, 0], head: [0.1, 0, 0], paha_L: [-0.42, 0, 0.08], paha_R: [-0.08, 0, -0.08], betis_L: [0.3, 0, 0], betis_R: [0.2, 0, 0], kaki_L: [-0.08, 0, 0], kaki_R: [-0.32, 0, 0], lengan_atas_R: [-0.62, 0, 0.12 + s * 0.1], lengan_bawah_R: [-0.75, 0, 0.25], lengan_atas_L: [-0.7, 0, -0.05 + s * 0.1], lengan_bawah_L: [-1.25, 0, -0.4] } }; }),
+    siram: only('siram', 60, (f) => { const s = Math.sin((f / 60) * Math.PI * 2); return { hipY: 0, pose: { ...REST, chest: [0.12, s * 0.3, 0], head: [0.22, s * 0.1, 0], lengan_atas_R: [-0.75, 0, -0.05 + s * 0.12], lengan_bawah_R: [-0.55, 0, 0], lengan_atas_L: [0.1, 0, 0.2] } }; }),
+    naik: only('naik', 24, (f) => { const s = Math.sin((f / 24) * Math.PI * 2); return { hipY: -0.02, pose: { ...REST, hip: [0.08, 0, 0], chest: [0.1 + s * 0.008, 0, 0], head: [-0.1, 0, 0], paha_L: [-1.22, 0, 0.2], paha_R: [-1.22, 0, -0.2], betis_L: [1.32, 0, 0], betis_R: [1.32, 0, 0], kaki_L: [-0.12, 0, 0], kaki_R: [-0.12, 0, 0], lengan_atas_L: [-0.92, 0, 0.16], lengan_atas_R: [-0.92, 0, -0.16], lengan_bawah_L: [-0.42, 0, 0], lengan_bawah_R: [-0.42, 0, 0] } }; }),
+  };
 }

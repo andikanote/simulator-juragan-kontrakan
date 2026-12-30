@@ -3,7 +3,7 @@ import { DESIGNS, PHASES, PLOT_INFO, activeBuild, phaseAt, progress } from '../s
 import type { Build, GameState } from '../sim/types';
 import { Builder, sign, type Collider } from './build';
 import { construction, finished, solids, toWorld, type Part } from './buildings';
-import { CREW, makeCharacter, type Character, type ClipName } from './character';
+import { CREW, makeCharacter, plantFeet, type Character, type ClipName } from './character';
 import { hull, wheels } from './crowd';
 import { lampLit } from './doors';
 import { GATE_X, PLOTS, at, doorSpots, height, spotsOn, terraces, type Plot } from './layout';
@@ -161,7 +161,7 @@ export class Sites {
   // ---------- Tukang ----------
   private make(i: number, start: P): Man {
     const ch = makeCharacter(CREW[i]);
-    lampLit(ch);
+    lampLit(ch, 2);
     const bone = (n: string) => ch.skeleton.bones.find((x) => x.name === n)!, part = (fill: (b: Builder) => void) => { const b = new Builder(); fill(b); const m = b.mesh(this.plain); m.matrixAutoUpdate = true; return m; };
     const load = part((b) => b.box(0, -0.12, 0, 0.3, 0.24, 0.66, '#d6cfbd')), hammer = part((b) => b.box(0, -0.02, 0.1, 0.035, 0.035, 0.34, '#8a5a34').box(0, -0.06, 0.27, 0.06, 0.13, 0.06, '#5b6168')), hoe = part((b) => b.box(0, -0.02, 0.35, 0.04, 0.04, 1.25, '#8a5a34').box(0, -0.12, 0.98, 0.24, 0.2, 0.03, '#5b6168'));
     load.position.set(-0.2, 0.42, 0); bone('chest').add(load);
@@ -231,6 +231,7 @@ export class Sites {
     }
     m.ch.update(dt);
     m.ch.root.position.copy(m.pos); m.ch.root.rotation.y = m.facing;
+    plantFeet(m.ch, () => m.pos.y, 0, dt);
   }
   /** Untuk pengujian dan label. */
   get men() { return this.crew.filter((m) => m.here).map((m) => m.pos); }

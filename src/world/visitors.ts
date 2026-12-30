@@ -4,8 +4,10 @@ import { isWoman, thoughts } from '../sim/interview';
 import * as sim from '../sim/sim';
 import type { Applicant, GameState } from '../sim/types';
 import type { Collider } from './build';
-import { TENANTS, makeCharacter, type Character, type ClipName, type Look } from './character';
+import { TENANTS, handToChin, makeCharacter, plantFeet, type Character, type ClipName, type Look } from './character';
 import { lampLit } from './doors';
+import { applicantMood } from './mood';
+import { U } from './materials';
 import { GATE_X, at, doorSpots } from './layout';
 import { pushOut, type Step } from './player';
 import { snapshot } from './room';
@@ -19,7 +21,7 @@ interface Body {
 }
 export interface Label { id: number; name: string; text: string; kind: 'pikir' | 'cari' | 'nama' | 'proyek'; x: number; y: number; z: number }
 
-const SHIRTS = { male: ['#4d7fb8', '#d9853f', '#7a5a9a', '#3d8a7c', '#b5483f', '#5b6b7c'], female: ['#c7688a', '#6f9f8c', '#d8a03f', '#8a6bb0', '#4f86b0', '#c4574a'] };
+const SHIRTS = { male: ['#4a6a8e', '#a8713f', '#5f5470', '#4a7268', '#8f4238', '#59636e'], female: ['#a26377', '#6b8a7b', '#ad8542', '#75638a', '#54758f', '#9a5147'] };
 export function lookOf(a: { tenant: Applicant['tenant'] }): Look {
   const p = a.tenant.profile!, kind = isWoman(a.tenant) ? 'female' : 'male';
   return { ...TENANTS[kind][p.look], shirt: SHIRTS[kind][+p.serial % SHIRTS[kind].length] };
@@ -44,7 +46,7 @@ export class Visitors {
 
   private spawn(a: Applicant): Body {
     const ch = makeCharacter(lookOf(a));
-    lampLit(ch);
+    lampLit(ch, 1);
     this.scene.add(ch.root);
     const b: Body = {
       id: a.id, name: a.tenant.name, ch, pos: new THREE.Vector3(GATE_X + (a.id % 3 - 1) * 0.5, 0, 22.8), facing: Math.PI, speed: 0, spot: 0, wait: 0,
@@ -83,7 +85,7 @@ export class Visitors {
   }
   private turn(b: Body, to: number, dt: number) { b.facing += Math.atan2(Math.sin(to - b.facing), Math.cos(to - b.facing)) * Math.min(1, dt * 9); }
   private face(b: Body, p: P, dt: number) { this.turn(b, Math.atan2(p.x - b.pos.x, p.z - b.pos.z), dt); }
-  private say(b: Body, text: string, time = 3) { b.bubble = text; b.bubbleFor = time; }
+  private say(b: Body, text: string, time = 3) { b.bubble = text; b.bubbleFor = time; b.ch.face.say(text); }
 
   /** `talking` adalah calon yang sedang diajak bicara, `clip` gerakannya saat itu. */
   update(dt: number, s: GameState, player: P, talking: number, clip: ClipName) {
@@ -139,6 +141,9 @@ export class Visitors {
         if (Math.floor(b.stride) !== before) this.onStep?.(b.pos.x + Math.sin(b.facing) * 0.25, b.pos.y, b.pos.z + Math.cos(b.facing) * 0.25, Math.sin(b.facing), Math.cos(b.facing), 1);
       }
       b.ch.root.position.copy(b.pos); b.ch.root.rotation.y = b.facing;
+      const [mood, power] = a ? applicantMood(a) : (['senyum', 0.7] as const);
+      b.ch.face.show(b.leaving === 'pulang' && a?.refused ? 'kecewa' : mood, power);
+      plantFeet(b.ch, this.height, 0, dt); handToChin(b.ch);
     }
   }
 
@@ -159,12 +164,15 @@ export const jobName = (a: Applicant) => tenantData.types[a.tenant.type].name;
 export function portrait(renderer: THREE.WebGLRenderer, look: Look): string {
   const w = 180, h = 220, ch = makeCharacter(look), stage = new THREE.Scene();
   stage.background = new THREE.Color('#b8382f');
-  stage.add(ch.root, new THREE.HemisphereLight('#ffffff', '#c9b9a5', 2.4));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.6);
-  sun.position.set(1, 2, 3); stage.add(sun);
+  stage.add(ch.root, new THREE.HemisphereLight('#ffffff', '#c9b9a5', 1.7));
+  lampLit(ch);
+  // Lampu studio: utama, pengisi, dan tepi. Lampu kampung dimatikan sebentar supaya fotonya tidak kekuningan.
+  const lights = [U.uKeyLight, U.uFillLight, U.uRimLight], was = lights.map((l) => l.value.clone()), lamps = U.uLampCount.value, view = U.uView.value;
+  U.uKeyLight.value.setScalar(1.9); U.uFillLight.value.setScalar(0.6); U.uRimLight.value.setScalar(1.4); U.uLampCount.value = 0; U.uView.value = 0;
   const k = look.scale ?? 1, cam = new THREE.PerspectiveCamera(20, w / h, 0.1, 10);
   cam.position.set(0, 1.56 * k, 2.15); cam.lookAt(0, 1.5 * k, 0);
   const url = snapshot(renderer, stage, cam, w, h);
+  lights.forEach((l, i) => l.value.copy(was[i])); U.uLampCount.value = lamps; U.uView.value = view;
   ch.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
   return url;
 }

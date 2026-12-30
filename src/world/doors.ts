@@ -91,6 +91,9 @@ export class DoorViews {
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
     tag.scale.set(1.5, 0.43, 1); tag.position.set(0, tight ? (d.y ? 3.35 : 2.75) : 3.7, tight ? 1.7 : 1.4); tag.renderOrder = 5;
     g.add(tag);
+    // Dari dekat papannya mengecil, supaya ukurannya di layar tidak menutupi rumah.
+    const spot = new THREE.Vector3();
+    tag.onBeforeRender = (_r, _s, cam) => { const k = Math.min(1, spot.setFromMatrixPosition(tag.matrixWorld).distanceTo(cam.position) / 13); tag.scale.set(1.5 * k, 0.43 * k, 1); tag.updateMatrixWorld(); };
     this.labels.push(tag);
     return { id: d.id, root: g, glass, bulb, lamp: light, damage, dirt, props, items, tag, tagText: '-' };
   }
@@ -112,7 +115,7 @@ export class DoorViews {
       if (!door) continue;
       const lit = !!door.lease && dark > 0.3 && sim.isHome(s, door);
       v.glass.emissiveIntensity = lit ? 1.9 : 0;
-      if (lit) v.bulb.color.copy(LAMP_2700K).multiplyScalar(9); else v.bulb.color.set('#6b675f');
+      if (lit) v.bulb.color.copy(LAMP_2700K).multiplyScalar(9); else v.bulb.color.set('#6b675f').multiplyScalar(1 - 0.93 * Math.min(1, dark * 1.5));
       v.lamp.w = lit ? 2.8 * dark : 0;
       v.damage.visible = !!door.damage;
       v.dirt.visible = door.dirty;
@@ -131,10 +134,10 @@ export class DoorViews {
 }
 
 /** Karakter ikut terkena cahaya lampu kampung. Material dipakai bersama satu karakter, jadi cukup sekali. */
-export function lampLit(ch: Character) {
+export function lampLit(ch: Character, self = 98) {
   const done = new Set<THREE.Material>();
   ch.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-    if (m && !done.has(m) && m.name === 'warna') { enhance(m); done.add(m); }
+    if (m && !done.has(m) && m.name === 'warna') { enhance(m, { person: true, self }); done.add(m); }
   });
 }

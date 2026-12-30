@@ -1,39 +1,48 @@
 import * as THREE from 'three';
 import type { Collider } from './build';
-import { PAK_JUNED, makeCharacter, type ClipName } from './character';
+import { PAK_JUNED, makeCharacter, plantFeet, touch, type ClipName } from './character';
 import { lampLit } from './doors';
 import { BOUNDS, START } from './layout';
 
 const RADIUS = 0.35;
 export type Step = (x: number, y: number, z: number, dx: number, dz: number, power: number) => void;
 
-/** Pak Juned dan kamera orang ketiga. */
+export type View = 'biasa' | 'isometrik' | 'sinematik';
+export const VIEWS: View[] = ['biasa', 'isometrik', 'sinematik'];
+const FOV: Record<View, number> = { biasa: 55, isometrik: 24, sinematik: 36 };
+
+/** Pak Juned dan kameranya. */
 export class Player {
   readonly figure = makeCharacter(PAK_JUNED, true);
   readonly pos = new THREE.Vector3(START.x, 0, START.z);
   yaw = 0; pitch = 0.32; dist = 6.5;
+  view: View = 'biasa';
+  private orbit = 0; private far = 0; private lift = 0;
   private keys = new Set<string>();
-  private idle = 0;
+  private idle = 0; private dragging = false;
   private facing = Math.PI;
   private speed = 0;
   private look = new THREE.Vector3();
   private shadow: THREE.Mesh;
   /** Gerakan saat mengobrol, mengalahkan gerakan biasa. */
   acting: ClipName | null = null;
+  /** Benda yang sedang disentuh tangan kanan, misalnya daun pintu. */
+  reach: THREE.Vector3 | null = null;
   private stage = 0;
   /** Dipanggil setiap telapak kaki menyentuh tanah. */
   onStep?: Step;
   private feet = this.figure.skeleton.bones.filter((b) => b.name.startsWith('kaki_')).map((bone) => ({ bone, low: Infinity, up: false, y: 0 }));
 
   constructor(scene: THREE.Scene, canvas: HTMLElement, private colliders: Collider[], private height: (z: number, x?: number) => number) {
-    lampLit(this.figure);
+    lampLit(this.figure, 0);
     scene.add(this.figure.root);
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }));
+    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.16, depthWrite: false }));
     scene.add(this.shadow);
     addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey) this.keys.add(e.code); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); this.dragging = true; });
+    for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(n, () => { this.dragging = false; });
     canvas.addEventListener('pointermove', (e) => {
       if (!canvas.hasPointerCapture(e.pointerId)) return;
       this.yaw -= e.movementX * 0.005;
@@ -42,6 +51,10 @@ export class Player {
     canvas.addEventListener('wheel', (e) => { this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.7, 3, 14); }, { passive: true });
   }
 
+  setView(v: View) {
+    this.view = v; this.far = this.lift = 0;
+    if (v === 'sinematik') { this.dist = Math.min(this.dist, 5.5); this.pitch = Math.min(this.pitch, 0.16); } else this.pitch = Math.max(this.pitch, 0.2);
+  }
   teleport(x: number, z: number, yaw: number) {
     this.pos.set(x, 0, z); this.yaw = yaw; this.facing = yaw + Math.PI; this.look.set(0, 0, 0);
   }
@@ -72,6 +85,7 @@ export class Player {
     a.update(dt);
     this.figure.root.position.copy(this.pos);
     this.figure.root.rotation.y = this.facing;
+    plantFeet(a, this.height, this.speed > 4.6 ? 0.12 : 0, dt); touch(a, this.reach, dt);
     if (this.speed > 0.4) this.footsteps();
     this.shadow.position.set(this.pos.x, this.pos.y + 0.05, this.pos.z);
   }
@@ -104,6 +118,7 @@ export class Player {
 
   /** Kamera adegan ngobrol: dari samping bahu Pak Juned, keduanya di kiri layar supaya berkas di kanan tidak menutupi. */
   twoShot(cam: THREE.PerspectiveCamera, other: THREE.Vector3, dt: number) {
+    this.lens(cam, FOV.biasa, dt);
     const mid = new THREE.Vector3((this.pos.x + other.x) / 2, this.pos.y + 1.3, (this.pos.z + other.z) / 2);
     const along = Math.atan2(other.x - this.pos.x, other.z - this.pos.z), wide = cam.aspect < 1.2 ? 4 : 3.3;
     const shot = (side: number) => {
@@ -123,8 +138,29 @@ export class Player {
   }
   endShot() { this.stage = 0; }
 
+  private lens(cam: THREE.PerspectiveCamera, fov: number, dt: number) {
+    if (Math.abs(cam.fov - fov) < 0.02) return;
+    cam.fov = THREE.MathUtils.damp(cam.fov, fov, 7, dt); cam.updateProjectionMatrix();
+  }
+  /** Dari atas dengan lensa sempit. Kalau tertutup atap, kamera naik sampai Pak Juned terlihat. */
+  private fromAbove(cam: THREE.PerspectiveCamera, dt: number) {
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z), dir = new THREE.Vector3();
+    if (this.look.lengthSq() === 0) this.look.copy(target);
+    this.look.lerp(target, 1 - Math.exp(-8 * dt));
+    const aim = (p: number) => dir.set(Math.sin(this.yaw) * Math.cos(p), Math.sin(p), Math.cos(this.yaw) * Math.cos(p));
+    let p = Math.max(0.62, Math.min(1.15, this.pitch + 0.36));
+    for (; p < 1.4; p += 0.08) { aim(p); if (!this.colliders.some((c) => !(c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) && slab(this.look, dir, { ...c, h: c.h + 0.6 }) > 0)) break; }
+    this.lift = this.lift ? THREE.MathUtils.damp(this.lift, p, 5, dt) : p;
+    cam.position.copy(this.look).addScaledVector(aim(this.lift), this.dist * 3.2);
+    cam.lookAt(this.look);
+  }
+
   /** Kamera mendekat kalau ada tembok di antara dia dan Pak Juned. */
   camera(cam: THREE.PerspectiveCamera, dt: number) {
+    this.lens(cam, FOV[this.view], dt);
+    if (this.view === 'isometrik') return this.fromAbove(cam, dt);
+    // Kamera sinematik berputar pelan sendiri selama tidak digeser.
+    if (this.view === 'sinematik' && !this.dragging) { this.orbit = THREE.MathUtils.damp(this.orbit, 0.055, 1, dt); this.yaw += this.orbit * dt; } else this.orbit = 0;
     const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.6, this.pos.z);
     if (this.look.lengthSq() === 0) this.look.copy(target);
     this.look.lerp(target, 1 - Math.exp(-18 * dt));
@@ -132,10 +168,13 @@ export class Player {
     let t = this.dist;
     for (const c of this.colliders) {
       if (c.x1 - c.x0 < 0.5 && c.z1 - c.z0 < 0.5) continue;
-      const hit = slab(this.look, dir, c);
+      // Puncak tembok diberi jarak supaya kamera tidak menempel di atasnya.
+      const hit = slab(this.look, dir, c.h > 1.8 ? { ...c, h: c.h + 0.55 } : c);
       if (hit > 0 && hit < t) t = Math.max(1.2, hit - 0.25);
     }
-    cam.position.copy(this.look).addScaledVector(dir, t);
+    // Mendekat seketika supaya tidak menembus tembok, menjauh lagi pelan-pelan.
+    this.far = !this.far || t < this.far ? t : THREE.MathUtils.damp(this.far, t, 6, dt);
+    cam.position.copy(this.look).addScaledVector(dir, this.far);
     cam.position.y = Math.max(0.4, cam.position.y);
     cam.lookAt(this.look);
   }
