@@ -174,4 +174,6 @@ export interface GameState {
   negativeMonths: number;
   stopOn: Record<'jatuh_tempo' | 'calon' | 'kerusakan' | 'kabur', boolean>;
   testerAnswer: 'lanjut' | 'cukup' | null;
+  /** Kelembapan tanaman, kebersihan, dan isi tong sampah. Belum ada di simpanan lama. */
+  life?: { moist: number[]; dust: number[]; dirt: number[]; bins: number[] };
 }

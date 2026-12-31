@@ -18,6 +18,8 @@ export const U = {
   uWind: { value: new THREE.Vector3(0.3, 0, 0.15) },
   uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, -99, 0, 0)) },
   uLampCount: { value: 0 },
+  /** Senter: letak dan kuatnya, lalu arah cahayanya. */
+  uTorch: { value: new THREE.Vector4(0, -99, 0, 0) }, uTorchWay: { value: new THREE.Vector3(0, 0, 1) },
   uLampColor: { value: LAMP_2700K },
   uReflect: { value: null as THREE.Texture | null }, uReflectM: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 },
   uStep: { value: null as THREE.Texture | null }, uStepC: { value: new THREE.Vector2() }, uStepOn: { value: 0 },
@@ -126,6 +128,7 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
       uniform float uTime, uWet, uPool, uRain, uNight, uReflectOn, uProbeOn, uDetail;
       uniform vec4 uLamps[${MAX_LAMPS}];
       uniform int uLampCount;
+      uniform vec4 uTorch; uniform vec3 uTorchWay;
       uniform vec3 uLampColor, uSkyRefl, uSkyTop, uGround;
       uniform sampler2D uReflect, uNoise;
       uniform samplerCube uProbe;
@@ -237,8 +240,15 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
         normal = normalize(normal + (viewMatrix * vec4(stepped.r, 0.0, stepped.g, 0.0)).xyz * pool * 0.55);`);
     // Daun yang berada di antara kamera dan Pak Juned dibuat berlubang halus, supaya Pak Juned tetap terlihat.
     if (o.leaf) f = f.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        { vec3 see = uFocus - cameraPosition; float along = clamp(dot(vWPos - cameraPosition, see) / max(dot(see, see), 0.01), 0.0, 0.93), off = distance(vWPos, cameraPosition + see * along);
-          if (off < 1.7 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(0.7, 1.7, off) + 0.04) discard; }`);
+        { // Dihitung di layar: hanya daun yang lebih dekat ke kamera dan menutupi siluet badannya. Tanaman di samping atau di belakangnya tetap utuh.
+          vec3 body = (viewMatrix * vec4(uFocus, 1.0)).xyz, leafAt = -vViewPosition; float ahead = leafAt.z - body.z;
+          if (body.z < 0.0 && ahead > 0.25) {
+            float off = length((leafAt.xy * (body.z / min(leafAt.z, -0.01)) - body.xy) / vec2(0.6, 1.15)), keep = max(smoothstep(0.8, 1.1, off), 1.0 - smoothstep(0.25, 0.6, ahead));
+            // Tajuk pohon di antara kamera dan pemain memudar seluruhnya di sekitar garis pandang, jadi kamera tidak pernah terkurung daun.
+            float wide = length(cross(leafAt, normalize(body))), crown = smoothstep(0.7, 1.4, vWPos.y - uFocus.y) * smoothstep(0.25, 0.9, ahead);
+            keep = min(keep, max(smoothstep(2.2, 3.4, wide), 1.0 - crown));
+            if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= keep) discard;
+          } }`);
     // Lipatan kain memiringkan normal, bukan hanya menggelapkan warna.
     if (o.person) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         // Normal map tangent-space: tangen dan bitangen diturunkan dari UV, jadi tetap benar setelah tulang dan blendshape bergerak.
@@ -290,6 +300,12 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
         if (uLamps[i].w > 0.0 && r2 < 200.0) { float w = 1.0 - r2 / 200.0; lampSum += uLamps[i].w * w * w * max(0.0, dot(nW, d * inversesqrt(r2)) * 0.8 + 0.2) / (1.0 + r2 * 0.32); }
       }
       totalEmissiveRadiance += diffuseColor.rgb * uLampColor * lampSum;
+      // Senter: lingkaran terang dengan pusat lebih kuat dan tepi yang memudar.
+      if (uTorch.w > 0.0) {
+        vec3 d = uTorch.xyz - vWPos; float r2 = dot(d, d);
+        if (r2 < 324.0) { vec3 L = d * inversesqrt(max(r2, 1e-4)); float c = dot(-L, uTorchWay), spot = smoothstep(0.88, 0.955, c) * 0.55 + smoothstep(0.955, 0.985, c), w = 1.0 - r2 / 324.0;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.82) * uTorch.w * spot * w * w * max(0.0, dot(nW, L) * 0.7 + 0.3) / (1.0 + r2 * 0.05); }
+      }
       ${o.windows ? `{ float r = h21(floor(vWPos.xz * 0.7) + floor(vWPos.y * 0.5) * 3.7); totalEmissiveRadiance += uLampColor * smoothstep(0.25 + r * 0.5, 0.35 + r * 0.5, uNight) * step(0.42, r) * (0.5 + r * 1.2) * (0.75 + 0.25 * sin(vWPos.x * 9.0) * sin(vWPos.z * 9.0)); }` : ''}
       ${o.tower ? `{ vec2 q = vec2(abs(nW.x) > 0.5 ? vWPos.z : vWPos.x, vWPos.y) * vec2(0.9, 0.62); vec2 c = floor(q), g = fract(q);
         float w = step(0.18, g.x) * step(g.x, 0.82) * step(0.3, g.y) * step(g.y, 0.8) * (1.0 - step(0.5, abs(nW.y)));

@@ -1,3 +1,4 @@
+import { JAM, TITIR, sip } from './ketuk.ts';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EYE, Face, LID, LIPS, SHAPES, addShapes, fromFrame, nameShapes } from './face.ts';
@@ -683,10 +684,17 @@ function makeClips(): Record<ClipName, THREE.AnimationClip> {
   });
 }
 
+/** Kemiringan gembor 0-1 sepanjang gerakan menyiram. Air baru keluar setelah miring penuh. */
+export const pourAt = (t: number) => { const k = Math.min(1, t / 0.25, (1 - t) / 0.25); return k * k * (3 - 2 * k); };
 /** Gerakan tambahan khusus warga. */
 export function townClips(): Record<string, THREE.AnimationClip> {
   const walk = gait(28, 0.36, 0.36, 0.22, 0.03), slow = gait(32, 0.28, 0.1, 0.2, 0.1), child = gait(16, 0.6, 0.75, 1.1, 0.12);
-  const only = (name: string, n: number, f: (i: number) => Frame) => bake(name, n, f);
+  const only = (name: string, n: number, f: (i: number) => Frame) => bake(name, n, f), creep = gait(30, 0.17, 0, 0, 0);
+  // Badan mengikuti ujung sapu. Lengannya disetel IK di people.ts.
+  const sweep = (t: number): Pose => { const s = Math.sin(t * Math.PI * 2 - Math.PI / 2); return { ...REST, hip: [0.12, s * 0.1, 0], chest: [0.24 + s * 0.05, s * 0.18, 0], head: [0.12, -s * 0.1, 0], lengan_atas_R: [-0.62, 0, 0.12], lengan_bawah_R: [-0.75, 0, 0.25], lengan_atas_L: [-0.7, 0, -0.05], lengan_bawah_L: [-1.25, 0, -0.4] }; };
+  const SEAT: Pose = { ...REST, chest: [0.06, 0, 0], paha_L: [-1.45, 0, 0.12], paha_R: [-1.45, 0, -0.12], betis_L: [1.35, 0, 0], betis_R: [1.35, 0, 0], lengan_atas_L: [-0.7, 0, 0.08], lengan_bawah_L: [-0.6, 0, 0] };
+  const knock = (t: number, times: number[]) => Math.max(0, ...times.map((h) => 1 - Math.abs(t - h) / 0.14));
+  const SQUAT: Pose = { ...REST, hip: [0.15, 0, 0], chest: [0.3, 0, 0], paha_L: [-2, 0, 0.22], paha_R: [-2, 0, -0.22], betis_L: [2.25, 0, 0], betis_R: [2.25, 0, 0], kaki_L: [-0.4, 0, 0], kaki_R: [-0.4, 0, 0] };
   return {
     jalan: only('jalan', 28, walk), lari: only('lari', 16, child),
     dorong: only('dorong', 32, (f) => { const g = slow(f); return { ...g, pose: { ...g.pose, lengan_atas_L: [-0.75, 0, 0.1], lengan_atas_R: [-0.75, 0, -0.1], lengan_bawah_L: [-0.5, 0, 0], lengan_bawah_R: [-0.5, 0, 0] } }; }),
@@ -698,9 +706,38 @@ export function townClips(): Record<string, THREE.AnimationClip> {
     // Menyapa tetangga: tangan kanan diangkat setinggi kepala lalu melambai.
     sapa: only('sapa', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 4); return { hipY: 0, pose: { ...REST, chest: [-0.02, 0, 0.03], head: [0.04 + s * 0.02, 0, 0.06], lengan_atas_R: [-1.5, 0, -0.75], lengan_bawah_R: [-1.25, 0, 0.25 + s * 0.38], ...curl('R', 0.04) } }; }),
     sapaduduk: only('sapaduduk', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 4); return { hipY: -0.4, pose: { ...REST, chest: [0.02, 0, 0.03], head: [0.03 + s * 0.02, 0, 0.06], paha_L: [-1.45, 0, 0.12], paha_R: [-1.45, 0, -0.12], betis_L: [1.35, 0, 0], betis_R: [1.35, 0, 0], lengan_atas_L: [-0.7, 0, 0.08], lengan_bawah_L: [-0.6, 0, 0], lengan_atas_R: [-1.5, 0, -0.75], lengan_bawah_R: [-1.25, 0, 0.25 + s * 0.38], ...curl('R', 0.04) } }; }),
-    // Menyapu: badan condong, kedua tangan di gagang, berayun dari kanan ke kiri.
-    sapu: only('sapu', 40, (f) => { const s = Math.sin((f / 40) * Math.PI * 2); return { hipY: -0.03, pose: { ...REST, hip: [0.2, s * 0.14, 0], chest: [0.24, s * 0.22, 0], head: [0.1, 0, 0], paha_L: [-0.42, 0, 0.08], paha_R: [-0.08, 0, -0.08], betis_L: [0.3, 0, 0], betis_R: [0.2, 0, 0], kaki_L: [-0.08, 0, 0], kaki_R: [-0.32, 0, 0], lengan_atas_R: [-0.62, 0, 0.12 + s * 0.1], lengan_bawah_R: [-0.75, 0, 0.25], lengan_atas_L: [-0.7, 0, -0.05 + s * 0.1], lengan_bawah_L: [-1.25, 0, -0.4] } }; }),
-    siram: only('siram', 60, (f) => { const s = Math.sin((f / 60) * Math.PI * 2); return { hipY: 0, pose: { ...REST, chest: [0.12, s * 0.3, 0], head: [0.22, s * 0.1, 0], lengan_atas_R: [-0.75, 0, -0.05 + s * 0.12], lengan_bawah_R: [-0.55, 0, 0], lengan_atas_L: [0.1, 0, 0.2] } }; }),
+    // Menyapu sambil melangkah kecil ke depan. Satu putaran satu ayunan, dan langkahnya setengah meter.
+    sapu: only('sapu', 30, (f) => { const g = creep(f); return { ...g, hipY: (g.hipY ?? 0) - 0.03, pose: { ...g.pose, ...sweep(f / 30), paha_L: g.pose.paha_L, paha_R: g.pose.paha_R, betis_L: g.pose.betis_L, betis_R: g.pose.betis_R } }; }),
+    // Menyiram: seperempat pertama mengangkat dan memiringkan gembor, seperempat terakhir menurunkannya. Lengannya disetel IK.
+    siram: only('siram', 60, (f) => { const k = pourAt(f / 60); return { hipY: 0, pose: { ...REST, chest: [0.12 * k, 0, 0], head: [0.3 * k, 0, 0], lengan_atas_R: [0.02 - 0.7 * k, 0, -0.14], lengan_bawah_R: [-0.1 - 0.5 * k, 0, 0], lengan_atas_L: [0.05, 0, 0.16] } }; }),
+    // Berdiri memegang alat di tangan kanan.
+    pegang: only('pegang', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: s * 0.003, pose: { ...REST, chest: [s * 0.018, 0, 0], head: [0.02 - s * 0.02, s * 0.3, 0], lengan_atas_R: [0.02, 0, -0.14], lengan_bawah_R: [-0.1, 0, 0] } }; }),
+    // Menyerok ke pengki: gerakan sapu yang sama, tapi kakinya diam.
+    serok: only('serok', 30, (f) => ({ hipY: -0.05, pose: { ...sweep(f / 30), paha_L: [-0.5, 0, 0.08], paha_R: [-0.12, 0, -0.08], betis_L: [0.35, 0, 0], betis_R: [0.25, 0, 0], kaki_L: [-0.1, 0, 0], kaki_R: [-0.35, 0, 0] } })),
+    // Membungkuk mengambil atau meletakkan barang dengan tangan kiri. Alat di tangan kanan tetap tegak.
+    pungut: only('pungut', 24, (f) => { const k = Math.sin((f / 24) * Math.PI) ** 0.6; return { hipY: -0.13 * k, pose: { ...REST, hip: [0.45 * k, 0, 0], chest: [0.45 * k, 0, 0], head: [-0.15 * k, 0, 0], paha_L: [-0.95 * k, 0, 0.05], paha_R: [-0.95 * k, 0, -0.05], betis_L: [0.9 * k, 0, 0], betis_R: [0.9 * k, 0, 0], kaki_L: [-0.4 * k, 0, 0], kaki_R: [-0.4 * k, 0, 0], lengan_atas_R: [0.02 - 0.9 * k, 0, -0.14], lengan_bawah_R: [-0.1, 0, 0], lengan_atas_L: [-1.25 * k, 0, 0.05], lengan_bawah_L: [-0.1, 0, 0] } }; }),
+    // Ronda malam. Tangannya disetel IK di people.ts.
+    siaga: only('siaga', 72, (f) => { const s = Math.sin((f / 72) * Math.PI * 2); return { hipY: s * 0.003, pose: { ...REST, hip: [0, 0.03 * s, 0.02 * s], chest: [0.03 + s * 0.015, 0.05 * s, 0], head: [0.02, s * 0.5, 0], lengan_atas_L: [-0.7, 0, 0], lengan_bawah_L: [-1, 0, -0.2], lengan_atas_R: [-0.6, 0, 0], lengan_bawah_R: [-1.1, 0, 0.2] } }; }),
+    patroli: only('patroli', 28, (f) => { const g = walk(f), s = Math.sin((f / 28) * Math.PI * 2); return { ...g, pose: { ...g.pose, head: [0, Math.sin((f / 28) * Math.PI * 2) * 0.12, 0], lengan_atas_L: [-0.7, 0, 0], lengan_bawah_L: [-1, 0, -0.2], lengan_atas_R: [-0.1 - s * 0.25, 0, -0.14], lengan_bawah_R: [-0.45, 0, 0] } }; }),
+    kentong: only('kentong', 58, (f) => { const beat = knock(f / 24, TITIR); return { hipY: -0.012 * beat, pose: { ...REST, chest: [0.08 + beat * 0.05, 0.1 - beat * 0.12, 0], head: [0.2 + beat * 0.06, 0.12, 0], lengan_atas_L: [-0.7, 0, 0], lengan_bawah_L: [-1, 0, -0.2], lengan_atas_R: [-0.6, 0, 0], lengan_bawah_R: [-1.1, 0, 0.2] } }; }),
+    pukul: only('pukul', 48, (f) => { const beat = knock(f / 24, JAM); return { hipY: 0, pose: { ...REST, chest: [-0.03 + beat * 0.08, -beat * 0.1, 0], head: [-0.12, 0, 0], lengan_atas_R: [-1.5, 0, 0], lengan_bawah_R: [-1.1, 0, 0] } }; }),
+    senter: only('senter', 112, (f) => { const g = walk(f % 28), a = Math.sin((f / 112) * Math.PI * 2); return { ...g, pose: { ...g.pose, chest: [0.03, a * 0.1, 0], head: [0.05, a * 0.38, 0], lengan_atas_R: [-0.6, 0, 0], lengan_bawah_R: [-0.9, 0, 0] } }; }),
+    sorot: only('sorot', 112, (f) => { const a = Math.sin((f / 112) * Math.PI * 2); return { hipY: 0, pose: { ...REST, hip: [0, a * 0.08, 0], chest: [0.02, a * 0.18, 0], head: [-0.02, a * 0.45, 0], lengan_atas_R: [-0.6, 0, 0], lengan_bawah_R: [-0.9, 0, 0] } }; }),
+    ngopi: only('ngopi', 108, (f) => { const { lean, up } = sip(f / 108); return { hipY: -0.4, pose: { ...SEAT, chest: [0.06 + lean * 0.24, 0, 0], head: [-0.17 * up + lean * 0.12, 0, 0], lengan_atas_R: [-0.7, 0, 0], lengan_bawah_R: [-1.2, 0, 0] } }; }),
+    obrolduduk: only('obrolduduk', 84, (f) => { const t = (f / 84) * Math.PI * 2, s = Math.sin(t * 2), c = Math.sin(t * 3 + 0.6); return { hipY: -0.4, pose: { ...SEAT, chest: [0.09 + s * 0.03, s * 0.07, 0], head: [0.04 + c * 0.07, Math.sin(t) * 0.3, 0.03 * s], lengan_atas_R: [-0.85 - s * 0.18, 0, -0.18], lengan_bawah_R: [-1.15 + c * 0.32, 0, 0.12 * s], lengan_atas_L: [-0.75 - c * 0.1, 0, 0.1], lengan_bawah_L: [-0.75 + s * 0.15, 0, 0] } }; }),
+    regang: only('regang', 72, (f) => { const k = Math.sin((f / 72) * Math.PI) ** 0.7; return { hipY: 0, pose: { ...REST, chest: [-0.16 * k, 0, 0.06 * k], head: [-0.28 * k, 0, 0], lengan_atas_L: [-2.7 * k, 0, 0.25], lengan_atas_R: [-2.7 * k, 0, -0.25], lengan_bawah_L: [-0.22 - 0.5 * k, 0, 0], lengan_bawah_R: [-0.22 - 0.5 * k, 0, 0] } }; }),
+    // Menuang isi pengki di tangan kiri.
+    buang: only('buang', 40, (f) => { const k = Math.sin((f / 40) * Math.PI) ** 0.7; return { hipY: 0, pose: { ...REST, chest: [0.12 * k, -0.1 * k, 0], head: [0.25 * k, 0, 0], lengan_atas_R: [0.02, 0, -0.14], lengan_bawah_R: [-0.1, 0, 0], lengan_atas_L: [-1.2 * k, 0, 0.05], lengan_bawah_L: [-0.1 - 0.75 * k, 0, 0], tangan_L: [1.35 * k, 0, 0] } }; }),
+    tendang: only('tendang', 14, (f) => { const t = f / 14, back = Math.max(0, 1 - Math.abs(t - 0.2) / 0.2), hit = Math.max(0, 1 - Math.abs(t - 0.5) / 0.3); return { hipY: -0.03, pose: { ...REST, hip: [-0.08 * hit, 0.25 * back - 0.25 * hit, 0], chest: [0.1, -0.3 * back + 0.3 * hit, 0], paha_R: [0.55 * back - 1.05 * hit, 0, 0], betis_R: [0.1 + 1.25 * back + 0.05 * hit, 0, 0], paha_L: [-0.12, 0, 0], betis_L: [0.25, 0, 0], kaki_L: [-0.13, 0, 0], lengan_atas_L: [-0.7 * hit + 0.4 * back, 0, 0.5], lengan_atas_R: [0.6 * hit - 0.3 * back, 0, -0.5], lengan_bawah_L: [-0.7, 0, 0], lengan_bawah_R: [-0.7, 0, 0] } }; }),
+    // Menutup mata sambil menghadap tiang.
+    hitung: only('hitung', 48, (f) => { const s = Math.sin((f / 48) * Math.PI * 4); return { hipY: 0, pose: { ...REST, chest: [0.12, 0, 0], head: [0.3 + s * 0.05, 0, 0], lengan_atas_L: [-1.45, 0, -0.15], lengan_atas_R: [-1.45, 0, 0.15], lengan_bawah_L: [-1.75, 0, -0.45], lengan_bawah_R: [-1.75, 0, 0.45] } }; }),
+    jongkok: only('jongkok', 60, (f) => { const s = Math.sin((f / 60) * Math.PI * 2); return { hipY: -0.5, pose: { ...SQUAT, head: [-0.2, s * 0.3, 0], lengan_atas_L: [-1, 0, 0.1], lengan_atas_R: [-1, 0, -0.1], lengan_bawah_L: [-0.9, 0, -0.3], lengan_bawah_R: [-0.9, 0, 0.3] } }; }),
+    // Menyentil kelereng: ditarik sampai separuh gerakan, lalu lepas.
+    sentil: only('sentil', 40, (f) => { const t = f / 40, k = t < 0.5 ? Math.min(1, t * 3) : Math.max(0, 1 - (t - 0.5) * 6); return { hipY: -0.5, pose: { ...SQUAT, chest: [0.5, 0.15, 0], head: [0.05, 0, 0], lengan_atas_L: [-1, 0, 0.1], lengan_bawah_L: [-0.9, 0, -0.3], lengan_atas_R: [-1.05 + k * 0.15, 0, -0.02], lengan_bawah_R: [-0.15 - k * 0.45, 0, 0.1], tangan_R: [k * 0.4, 0, 0] } }; }),
+    // Engklek: satu kaki ditekuk, tangan menjaga keseimbangan. Tinggi lompatannya diatur life.ts.
+    engklek: only('engklek', 16, (f) => { const s = Math.sin((f / 16) * Math.PI); return { hipY: 0, pose: { ...REST, chest: [0.12, 0, 0], paha_R: [-0.35, 0, 0], betis_R: [1.55, 0, 0], paha_L: [-0.3 + s * 0.25, 0, 0], betis_L: [0.55 - s * 0.45, 0, 0], kaki_L: [-0.25 + s * 0.45, 0, 0], lengan_atas_L: [-0.2, 0, 0.9 + s * 0.35], lengan_atas_R: [-0.2, 0, -0.9 - s * 0.35], lengan_bawah_L: [-0.5, 0, 0], lengan_bawah_R: [-0.5, 0, 0] } }; }),
+    sorak: only('sorak', 20, (f) => { const s = Math.sin((f / 20) * Math.PI * 2); return { hipY: 0, pose: { ...REST, chest: [-0.08, s * 0.08, 0], head: [-0.15, 0, 0], lengan_atas_L: [-2.6, 0, 0.35 + s * 0.12], lengan_atas_R: [-2.6, 0, -0.35 - s * 0.12], lengan_bawah_L: [-0.35, 0, 0], lengan_bawah_R: [-0.35, 0, 0] } }; }),
+    minum: only('minum', 72, (f) => { const k = Math.min(1, Math.sin((f / 72) * Math.PI) * 2); return { hipY: 0, pose: { ...REST, head: [-0.22 * k, 0, 0], lengan_atas_R: [-0.5 - 0.75 * k, 0, 0.05], lengan_bawah_R: [-0.9 - 1.05 * k, 0, 0.2 * k] } }; }),
     naik: only('naik', 24, (f) => { const s = Math.sin((f / 24) * Math.PI * 2); return { hipY: -0.02, pose: { ...REST, hip: [0.08, 0, 0], chest: [0.1 + s * 0.008, 0, 0], head: [-0.1, 0, 0], paha_L: [-1.22, 0, 0.2], paha_R: [-1.22, 0, -0.2], betis_L: [1.32, 0, 0], betis_R: [1.32, 0, 0], kaki_L: [-0.12, 0, 0], kaki_R: [-0.12, 0, 0], lengan_atas_L: [-0.92, 0, 0.16], lengan_atas_R: [-0.92, 0, -0.16], lengan_bawah_L: [-0.42, 0, 0], lengan_bawah_R: [-0.42, 0, 0] } }; }),
   };
 }

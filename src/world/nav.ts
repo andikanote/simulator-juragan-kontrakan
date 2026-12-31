@@ -54,3 +54,62 @@ export function route(a: P, b: P): P[] {
 }
 /** Titik berikutnya yang dituju supaya sampai ke `to` tanpa menembus bangunan. */
 export const via = (from: P, to: P): P => route(from, to)[0];
+
+const CELL = 0.25, GX = -48, GZ = -25, W = 392, H = 252, MAX = 40000;
+/** Pencari jalan berpetak untuk warga yang punya tujuan. Benda kecil seperti pot, bangku, dan daun gerbang ikut dikitari. */
+export class Grid {
+  /** 1 berarti terhalang. */
+  private cell = new Uint8Array(W * H); private fee = new Float32Array(W * H); private cost = new Float32Array(W * H); private from = new Int32Array(W * H);
+  constructor(dear: (x: number, z: number) => number = () => 1) { for (let i = 0; i < W * H; i++) { const p = this.pos(i); this.fee[i] = dear(p.x, p.z); } }
+  /** Tandai petak yang tertutup benda. Jalan raya selalu tertutup kecuali di zebra cross. */
+  fill(solid: Rect[], r = 0.21) {
+    this.cell.fill(0);
+    const mark = (c: Rect, pad: number) => {
+      const x0 = Math.max(0, Math.ceil((c.x0 - pad - GX) / CELL)), x1 = Math.min(W - 1, Math.floor((c.x1 + pad - GX) / CELL)), z0 = Math.max(0, Math.ceil((c.z0 - pad - GZ) / CELL)), z1 = Math.min(H - 1, Math.floor((c.z1 + pad - GZ) / CELL));
+      for (let z = z0; z <= z1; z++) if (x1 >= x0) this.cell.fill(1, z * W + x0, z * W + x1 + 1);
+    };
+    for (const c of solid) mark(c, r);
+    for (const c of BLOCKS.slice(-2)) mark(c, 0);
+  }
+  private at(p: P) { const x = Math.round((p.x - GX) / CELL), z = Math.round((p.z - GZ) / CELL); return x < 0 || z < 0 || x >= W || z >= H ? -1 : z * W + x; }
+  private pos(i: number): P { return { x: GX + (i % W) * CELL, z: GZ + Math.floor(i / W) * CELL }; }
+  private ok(i: number) { return !this.cell[i]; }
+  /** Petak kosong terdekat, untuk orang yang berdiri mepet ke benda. */
+  private near(p: P) {
+    let best = -1, d = 0.75;
+    for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) { const i = this.at({ x: p.x + x * CELL, z: p.z + z * CELL }); if (i < 0 || !this.ok(i)) continue; const k = dist(this.pos(i), p); if (k < d) { d = k; best = i; } }
+    return best;
+  }
+  private sees(a: P, b: P) { const n = Math.ceil(dist(a, b) / 0.12); for (let k = 0; k <= n; k++) { const i = this.at({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n }); if (i < 0 || !this.ok(i)) return false; } return true; }
+  /** Titik belok dari a ke b, atau null kalau tidak ada jalannya. */
+  path(a: P, b: P): P[] | null {
+    if (dist(a, b) < 0.6) return [b];
+    const s = this.near(a), e = this.near(b);
+    if (s < 0 || e < 0) return null;
+    const goal = this.pos(e), { cost, from } = this, heap: number[] = [], key: number[] = [];
+    cost.fill(Infinity); cost[s] = 0; from[s] = -1;
+    const push = (i: number, k: number) => { let n = heap.length; heap.push(i); key.push(k); while (n) { const p = (n - 1) >> 1; if (key[p] <= k) break; heap[n] = heap[p]; key[n] = key[p]; n = p; } heap[n] = i; key[n] = k; };
+    const pop = () => { const top = heap[0], i = heap.pop()!, k = key.pop()!, m = heap.length; if (m) { let n = 0; for (;;) { let c = n * 2 + 1; if (c >= m) break; if (c + 1 < m && key[c + 1] < key[c]) c++; if (key[c] >= k) break; heap[n] = heap[c]; key[n] = key[c]; n = c; } heap[n] = i; key[n] = k; } return top; };
+    push(s, 0);
+    for (let n = 0; heap.length && n < MAX; n++) {
+      const i = pop();
+      if (i === e) break;
+      const x = i % W, z = Math.floor(i / W);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dz) || x + dx < 0 || x + dx >= W || z + dz < 0 || z + dz >= H) continue;
+        const k = i + dz * W + dx;
+        // Tidak memotong sudut benda.
+        if (!this.ok(k) || (dx && dz && (!this.ok(i + dx) || !this.ok(i + dz * W)))) continue;
+        const p = this.pos(k), c = cost[i] + (dx && dz ? 1.414 : 1) * CELL * this.fee[k];
+        if (c < cost[k] - 1e-6) { cost[k] = c; from[k] = i; push(k, c + dist(p, goal)); }
+      }
+    }
+    if (cost[e] === Infinity) return null;
+    const raw: P[] = []; for (let i = e; i >= 0; i = from[i]) raw.unshift(this.pos(i));
+    // Luruskan: lompati titik selama garisnya kosong, tapi tetap di zebra cross.
+    const out: P[] = []; let i = 0;
+    while (i < raw.length - 1) { let k = i + 1; while (k + 1 < raw.length && k - i < 60 && this.sees(raw[i], raw[k + 1])) k++; out.push(raw[k]); i = k; }
+    out[Math.max(0, out.length - 1)] = b;
+    return out;
+  }
+}

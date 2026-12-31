@@ -155,6 +155,15 @@ export class Ambient {
     for (const { src, g } of this.speech) { const t = this.ctx!.currentTime; g.gain.setTargetAtTime(0, t, 0.03); src.stop(t + 0.15); }
     this.speech = [];
   }
+  /** Tukang bakso memukul mangkok dengan sendok: tiga denting pendek. */
+  ting(x: number, z: number) {
+    const s = this.spot(x, z, 34); if (!s) return;
+    const ctx = this.ctx!;
+    for (const wait of [0, 0.19, 0.38]) for (const [f, k, d] of [[2350, 1, 0.32], [3880, 0.5, 0.2], [5620, 0.28, 0.12]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.03 + wait;
+      o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.045 * k * s.k, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(s.node); o.start(t); o.stop(t + d + 0.02);
+    }
+  }
   /** Satu ketukan kentongan. Terdengar lebih jauh daripada orang bicara. */
   kentong(x: number, z: number, wait: number) {
     const s = this.spot(x, z, 60);

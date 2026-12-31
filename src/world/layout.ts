@@ -63,6 +63,16 @@ export const BIKES = { x: -3.2, z0: -0.9, step: 1.4, n: 8 };
 export const CARS = { x: 16.4, z0: -13.1, step: 3, n: 7 };
 /** Tiang bendera di taman depan, tepat di sumbu papan nama dan jauh dari pohon serta kabel. */
 export const FLAG = { x: 0, z: 18.75 };
+/** Tempat sampah: dekat pagar tanaman, di samping warung, dan di depan Rumah Juragan. */
+export const BINS = [{ x: 2.2, z: 14.8 }, { x: 26.9, z: 21.85 }, { x: -2.75, z: 36.65 }];
+/** Rak sapu, pengki, dan gembor. `face` arah orang yang memakainya. */
+export const RACKS = [{ x: -16.7, z: 14.2, face: Math.PI }, { x: 26.2, z: 21.45, face: Math.PI }, { x: -0.6, z: 36.65, face: 0 }];
+/** Keran air di samping deret lama. */
+export const TAP = { x: -15.7, z: 14.2 };
+/** Bangku panjang tiga orang: di tepi lapangan dan di depan taman. */
+export const BENCHES = [{ x: -4.8, z: -19.3, rot: 0 }, { x: -4.6, z: 17.2, rot: Math.PI }];
+/** Lapangan bermain di antara jalur masuk dan lajur kaki Blok B, di luar jalur kendaraan. */
+export const FIELD = { x0: -7.8, x1: -2.2, z0: -17.8, z1: -5.4 };
 export const WARUNG_X = 30, GORENGAN_X = 36.5;
 export const STREET = { z0: 24, z1: 33 };
 /** Selokan terbuka di tepi trotoar. Di gerbang, pos ronda, warung, dan tiap beberapa meter ada pelat penutup. */

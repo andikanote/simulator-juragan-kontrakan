@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeo, paint } from './build';
-import { BONES, PAK_JUNED, makeCharacter, pack, personGeometry, plantFeet, reachHand, townClips, type Character, type Look } from './character';
+import { BONES, PAK_JUNED, makeCharacter, pack, personGeometry, plantFeet, pourAt, reachHand, townClips, type Character, type Look } from './character';
 import { GRIP } from './cart';
+import { CUP, JAM, TITIR, sip } from './ketuk';
 import { enhance } from './materials';
 
 // Warga kampung: tulang dan animasi yang sama dengan karakter utama, tapi posenya dibaca GPU dari satu tekstur.
@@ -14,21 +15,37 @@ const BODIES: Record<string, Look> = {
   mbak: { ...BASE, shoes: '#8a5b4a', long: true }, pengendara: { ...BASE, shoes: '#2a2624', helm: '#ffffff' },
 };
 export type Body = keyof typeof BODIES;
-export type Act = 'jalan' | 'lari' | 'dorong' | 'payung' | 'bawa' | 'diam' | 'bicara' | 'duduk' | 'sapu' | 'siram' | 'naik' | 'sapa' | 'sapaduduk';
-export type Prop = 'payung' | 'sapu' | 'gembor' | 'belanja' | 'kentongan' | 'senter';
+export type Act = 'jalan' | 'lari' | 'dorong' | 'payung' | 'bawa' | 'diam' | 'bicara' | 'duduk' | 'sapu' | 'siram' | 'naik' | 'sapa' | 'sapaduduk'
+  | 'pegang' | 'pungut' | 'serok' | 'buang' | 'tendang' | 'hitung' | 'jongkok' | 'sentil' | 'engklek' | 'sorak' | 'minum'
+  | 'siaga' | 'patroli' | 'kentong' | 'pukul' | 'senter' | 'sorot' | 'ngopi' | 'obrolduduk' | 'regang';
+export type Prop = 'payung' | 'sapu' | 'gembor' | 'belanja' | 'kentongan' | 'senter' | 'pengki' | 'botol' | 'pemukul' | 'gelas';
 
 export interface Person {
   body: Body; act: Act; /** 0-1 dalam satu putaran animasi. */ phase: number; x: number; y: number; z: number; rot: number; scale: number;
   shirt: THREE.Color; bottom: THREE.Color; head: THREE.Color; tone: number; prop?: Prop; propColor?: THREE.Color; visible: boolean;
+  /** Barang di tangan kiri. */ left?: Prop; /** Barang yang sementara menggantikan `prop`, misalnya payung saat hujan. */ over?: Prop;
+  /** Gerakan sebelumnya, untuk berpindah pose dengan halus. */ was?: Act; row?: number; last?: number; mix?: number;
 }
 const ROWS = 3, HAND = BONES.findIndex(([n]) => n === 'tangan_R'), PALM = new THREE.Vector3(-0.247, 0.72, 0.01);
-const broomTip = (p: THREE.Vector3) => new THREE.Vector3(p.x + 0.22, 0.1, p.z + 0.5);
+const HAND_L = BONES.findIndex(([n]) => n === 'tangan_L'), PALM_L = new THREE.Vector3(0.247, 0.72, 0.01);
+/** Bagian putaran sapu yang menyentuh tanah. Sisanya sapu diangkat dan kembali. */
+export const TOUCH = [0.08, 0.5] as const;
+/** Pegangan dan ujung sapu di ruang badan. Ujungnya mendorong ke depan di tanah, lalu kembali di udara. */
+function sweepAt(t: number) {
+  const push = t < TOUCH[1], k = push ? Math.max(0, (t - TOUCH[0]) / (TOUCH[1] - TOUCH[0])) : 1 - (t - TOUCH[1]) / (1 - TOUCH[1]), e = k * k * (3 - 2 * k), lift = push ? 0 : Math.sin(k * Math.PI) * 0.14;
+  const tip = new THREE.Vector3(-0.06 + e * 0.14, 0.1 + lift, 0.55 + e * 0.42), way = new THREE.Vector3(0.13, -0.86, 0.38 + e * 0.14).normalize();
+  return { tip, way, grip: tip.clone().addScaledVector(way, -1.02) };
+}
 
 interface Batch { solid: [THREE.BufferAttribute | null, Map<string, THREE.BufferAttribute>]; split?: Map<string, THREE.BufferAttribute>; mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; c: THREE.InstancedBufferAttribute; n: number }
 
 export class People {
   private clips = new Map<string, { start: number; frames: number }>();
   private near = new Map<string, Batch>(); private far = new Map<string, Batch>(); private dots = new Map<string, Batch>(); private props = new Map<string, Batch>();
+  /** Ujung corong gembor saat menyiram, dan jalur ujung sapu sepanjang satu ayunan, di ruang badan. */
+  /** Letak kaca senter dan arah cahayanya di tiap frame gerakan yang memakai senter, di ruang badan. */
+  readonly beams = new Map<string, { at: THREE.Vector3; way: THREE.Vector3 }[]>();
+  readonly spout = new THREE.Vector3(); readonly tips: THREE.Vector3[] = [];
   private o = new THREE.Object3D();
 
   constructor(scene: THREE.Scene, private max: number) {
@@ -39,9 +56,11 @@ export class People {
       uniform sampler2D uPoses;
       mat4 poseOf(float bone, float row) { int x = int(bone) * 3, y = int(row); return transpose(mat4(texelFetch(uPoses, ivec2(x, y), 0), texelFetch(uPoses, ivec2(x + 1, y), 0), texelFetch(uPoses, ivec2(x + 2, y), 0), vec4(0.0, 0.0, 0.0, 1.0))); }
       mat4 personPose() {
-        float f = fract(pose.z) * pose.y, r0 = pose.x + floor(f), r1 = pose.x + mod(floor(f) + 1.0, pose.y), w = skinWeight.x / max(0.001, skinWeight.x + skinWeight.y);
+        float start = floor(pose.x / 256.0), frames = pose.x - start * 256.0, blend = floor(pose.y) / 250.0, f = fract(pose.y) * frames, r0 = start + floor(f), r1 = start + mod(floor(f) + 1.0, frames), w = skinWeight.x / max(0.001, skinWeight.x + skinWeight.y);
         mat4 m = poseOf(skinIndex.x, r0) * (1.0 - fract(f)) + poseOf(skinIndex.x, r1) * fract(f);
         if (w < 0.99) m = m * w + (poseOf(skinIndex.y, r0) * (1.0 - fract(f)) + poseOf(skinIndex.y, r1) * fract(f)) * (1.0 - w);
+        // Berpindah gerakan: pose terakhir sebelumnya memudar ke pose yang baru.
+        if (blend < 0.99) { mat4 old = poseOf(skinIndex.x, pose.z) * w; if (w < 0.99) old += poseOf(skinIndex.y, pose.z) * (1.0 - w); m = old * (1.0 - blend) + m * blend; }
         return m;
       }`)
       .replace('#include <beginnormal_vertex>', 'mat4 posed = personPose();\n vec3 objectNormal = mat3(posed) * normal;')
@@ -74,7 +93,7 @@ export class People {
       const { start, frames } = this.clips.get(n)!, action = mixer.clipAction(clips[n]).reset().play();
       for (let f = 0; f < frames; f++) {
         ch.root.position.set(0, 0, 0); mixer.setTime(f / 24);
-        if (n === 'duduk' || n === 'naik' || n === 'sapaduduk') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
+        if (n === 'duduk' || n === 'naik' || n === 'sapaduduk' || n === 'ngopi' || n === 'obrolduduk') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
         this.hands(ch, n, f);
         ch.skeleton.bones.forEach((b, i) => {
           m.multiplyMatrices(b.matrixWorld, ch.skeleton.boneInverses[i]);
@@ -94,14 +113,59 @@ export class People {
   private hands(ch: Character, clip: string, frame: number) {
     if (clip === 'dorong') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(GRIP[0] * k, GRIP[1], GRIP[2]));
     if (clip === 'naik') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(0.27 * k, 1.15, 0.62));
-    if (clip === 'sapu') {
-      const bone = ch.skeleton.bones[HAND], m = new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, ch.skeleton.boneInverses[HAND]);
-      if (!frame) this.broom = m.clone();
-      const p = PALM.clone().applyMatrix4(this.broom), d = broomTip(p).sub(p).normalize();
-      reachHand(ch, 'L', p.addScaledVector(d, -0.34).applyMatrix4(this.broom.clone().invert()).applyMatrix4(m));
+    const now = (i: number) => new THREE.Matrix4().multiplyMatrices(ch.skeleton.bones[i].matrixWorld, ch.skeleton.boneInverses[i]);
+    if (clip === 'sapu' || clip === 'serok') {
+      const { grip, tip, way } = sweepAt(frame / this.clips.get(clip)!.frames);
+      if (!frame) { reachHand(ch, 'R', grip); this.rest.setFromRotationMatrix(ch.skeleton.bones[HAND].matrixWorld); }
+      // Gagangnya kaku, jadi telapak ikut berputar searah gagang dan ujung sapu tetap di tanah.
+      const turn = new THREE.Quaternion().setFromUnitVectors(sweepAt(0).way, way);
+      this.hold(ch, grip, turn);
+      reachHand(ch, 'L', grip.clone().addScaledVector(way, 0.34));
+      if (clip === 'sapu') this.tips.push(tip);
+    }
+    const total = this.clips.get(clip)!.frames, t = frame / total, turnY = (a: number, pitch = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, a, 0, 'YXZ'));
+    // Kentongan dipegang tetap di tangan kiri, dan pemukulnya mengenai sisinya tepat di detik ketukan.
+    if (clip === 'siaga' || clip === 'patroli' || clip === 'kentong') {
+      if (clip === 'siaga' && !frame) { reachHand(ch, 'L', BAMBOO); this.restL.setFromRotationMatrix(ch.skeleton.bones[HAND_L].matrixWorld); reachHand(ch, 'R', READY.palm); this.ready.setFromRotationMatrix(ch.skeleton.bones[HAND].matrixWorld); }
+      this.hold(ch, BAMBOO, new THREE.Quaternion(), 'L', this.restL);
+      if (clip !== 'patroli') this.swing(ch, clip === 'kentong' ? knockAt(t * total / 24, TITIR) : 0, READY, HIT);
+    }
+    if (clip === 'pukul') this.swing(ch, knockAt(t * total / 24, JAM), HIGH, GONG_HIT);
+    if (clip === 'senter' || clip === 'sorot') {
+      const a = Math.sin(t * Math.PI * 2) * (clip === 'senter' ? 0.42 : 0.7), pitch = clip === 'senter' ? 0.2 : 0.1 + Math.sin(t * Math.PI * 4) * 0.06, palm = new THREE.Vector3(-0.17, 1.1, 0.34).applyAxisAngle(new THREE.Vector3(0, 1, 0), a * 0.35);
+      if (clip === 'senter' && !frame) { reachHand(ch, 'R', palm); this.lamp.setFromRotationMatrix(ch.skeleton.bones[HAND].matrixWorld); }
+      this.hold(ch, palm, turnY(a, pitch), 'R', this.lamp);
+      const list = this.beams.get(clip) ?? []; this.beams.set(clip, list);
+      const way = new THREE.Vector3(0, 0, 1).applyQuaternion(turnY(a, pitch)); list.push({ at: PALM.clone().applyMatrix4(now(HAND)).addScaledVector(way, 0.19), way });
+    }
+    if (clip === 'ngopi') {
+      // Tangan meraih gelas di meja, membawanya ke mulut, lalu menaruhnya di tempat semula.
+      const { out, up: e } = sip(t), at = new THREE.Vector3(-0.16, 0.7, 0.34).lerp(new THREE.Vector3(CUP.x - 0.02, 0.645, CUP.z - 0.02), out).lerp(new THREE.Vector3(-0.07, 1.07, 0.27), e);
+      if (!frame) { reachHand(ch, 'R', at); this.cup.setFromRotationMatrix(ch.skeleton.bones[HAND].matrixWorld); }
+      this.hold(ch, at, turnY(0, -0.55 * e), 'R', this.cup);
+    }
+    // Kedua telapak menutup mata.
+    if (clip === 'hitung') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(0.05 * k, 1.53, 0.27));
+    if (clip === 'siram') {
+      const k = pourAt(frame / this.clips.get(clip)!.frames);
+      if (!frame) { this.rest.setFromRotationMatrix(ch.skeleton.bones[HAND].matrixWorld); this.first.copy(now(HAND)); this.from.copy(PALM).applyMatrix4(this.first); return; }
+      if (k > 0.001) this.hold(ch, this.from.clone().lerp(new THREE.Vector3(-0.13, 0.98, 0.36), k), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.62 * k));
+      if (k > 0.999) this.spout.copy(ROSE).add(this.from).applyMatrix4(this.first.clone().invert()).applyMatrix4(now(HAND));
     }
   }
-  private broom = new THREE.Matrix4();
+  private rest = new THREE.Quaternion(); private first = new THREE.Matrix4(); private from = new THREE.Vector3();
+  private restL = new THREE.Quaternion(); private ready = new THREE.Quaternion(); private lamp = new THREE.Quaternion(); private cup = new THREE.Quaternion();
+  /** Ayunkan pemukul dari siap (0) sampai kena (1). */
+  private swing(ch: Character, k: number, from: Stick, to: Stick) {
+    const way = from.way.clone().lerp(to.way, k).normalize();
+    this.hold(ch, from.palm.clone().lerp(to.palm, k), new THREE.Quaternion().setFromUnitVectors(READY.way, way), 'R', this.ready);
+  }
+  /** Telapak di satu titik dengan putaran tertentu dari pose awal klipnya. */
+  private hold(ch: Character, at: THREE.Vector3, turn: THREE.Quaternion, side: 'L' | 'R' = 'R', base = this.rest) {
+    const hand = ch.keep(`tangan_${side}`);
+    for (let i = 0; i < 4; i++) { reachHand(ch, side, at); hand.quaternion.copy(hand.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(turn.clone().multiply(base))); hand.updateMatrixWorld(true); }
+  }
+  private carried = CARRIED;
   private view = new THREE.Frustum(); private ball = new THREE.Sphere();
   /** Wireframe butuh segitiga yang terpisah, jadi atributnya dipecah hanya saat tampilan itu dipakai. */
   wire(on: boolean) {
@@ -114,18 +178,20 @@ export class People {
   private put(b: Batch, p: Person, color?: THREE.Color) {
     if (b.n >= this.max) return;
     const i = b.n++, clip = this.clips.get(p.act)!, shirt = color ?? p.shirt;
-    b.mesh.setMatrixAt(i, this.o.matrix); b.pose.setXYZW(i, clip.start, clip.frames, p.phase, (p.tone * 7.3) % 1 * 0.98 + (p.act === 'bicara' ? 2 : 0));
+    b.mesh.setMatrixAt(i, this.o.matrix); b.pose.setXYZW(i, clip.start * 256 + clip.frames, Math.floor((p.mix ?? 1) * 250) + (p.phase - Math.floor(p.phase)) * 0.998, p.row ?? 0, (p.tone * 7.3) % 1 * 0.98 + (p.act === 'bicara' ? 2 : 0));
     b.a.setXYZW(i, shirt.r, shirt.g, shirt.b, p.tone); b.b.setXYZ(i, p.bottom.r, p.bottom.g, p.bottom.b); b.c.setXYZ(i, p.head.r, p.head.g, p.head.b);
   }
   /** Orang jauh, tidak perlu ikut digambar di pantulan. */
   get distant() { return [...this.dots.values()].map((b) => b.mesh); }
   /** Gambar semua orang. `sharp` jarak model rapat dalam meter. */
-  update(list: Person[], cam: THREE.PerspectiveCamera, sharp: number, reach: number) {
+  update(list: Person[], cam: THREE.PerspectiveCamera, sharp: number, reach: number, dt = 0) {
     const eye = cam.position, view = this.view.setFromProjectionMatrix(this.o.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const all = [...this.near.values(), ...this.far.values(), ...this.dots.values(), ...this.props.values()], { o } = this;
     for (const b of all) b.n = 0;
     for (const p of list) {
       if (!p.visible) continue;
+      if (p.act !== p.was) { if (p.was) { const c = this.clips.get(p.was)!; p.row = c.start + Math.floor((p.last ?? 0) * c.frames) % c.frames; p.mix = 0; } p.was = p.act; }
+      p.mix = Math.min(1, (p.mix ?? 1) + dt / 0.22); p.last = p.phase - Math.floor(p.phase);
       const d = Math.hypot(p.x - eye.x, p.z - eye.z);
       // Orang yang menempel di kamera disembunyikan supaya tidak menutupi layar.
       if (d > reach || (d < 1.1 && Math.abs(p.y + 1.4 - eye.y) < 1.2)) continue;
@@ -133,7 +199,9 @@ export class People {
       if (d >= 34 && !view.intersectsSphere(this.ball.set(o.position.set(p.x, p.y + 1, p.z), 4))) continue;
       o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.rot, 0); o.scale.setScalar(p.scale); o.updateMatrix();
       this.put((d < sharp ? this.near : d < 34 ? this.far : this.dots).get(p.body as string)!, p);
-      if (p.prop && d < 60) this.put(this.props.get(p.prop)!, p, p.propColor);
+      const held = p.over ?? p.prop;
+      if (held && d < 60) this.put(this.props.get(held + (SWING.has(p.act) ? '' : (`${held}Bawa` as string) in this.carried ? 'Bawa' : ''))!, p, p.propColor);
+      if (p.left && d < 60) this.put(this.props.get(p.left)!, p, p.propColor);
     }
     for (const b of all) { b.mesh.count = b.n; b.mesh.visible = b.n > 0; if (b.n) for (const a of [b.mesh.instanceMatrix, b.pose, b.a, b.b, b.c]) { a.clearUpdateRanges(); a.addUpdateRange(0, b.n * a.itemSize); a.needsUpdate = true; } }
   }
@@ -141,11 +209,25 @@ export class People {
   length(act: Act) { return this.clips.get(act)!.frames / 24; }
 }
 
+interface Stick { palm: THREE.Vector3; way: THREE.Vector3 }
+/** Kentongan di tangan kiri, lalu pemukul saat siap dan saat kena. Ujung pemukul 0,25 m dari telapak. */
+const BAMBOO = new THREE.Vector3(0.13, 1.12, 0.34), v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize(), stick = (tip: THREE.Vector3, way: THREE.Vector3): Stick => ({ palm: tip.clone().addScaledVector(way, -0.25), way });
+const HIT = stick(new THREE.Vector3(0.075, 1.16, 0.35), v3(0.84, 0.05, 0.36)), READY: Stick = { palm: HIT.palm.clone().add(new THREE.Vector3(-0.07, 0.04, 0.02)), way: v3(0.3, 0.8, 0.45) };
+const GONG_HIT = stick(new THREE.Vector3(-0.03, 1.72, 0.52), v3(0.2, 0.35, 0.9)), HIGH: Stick = { palm: GONG_HIT.palm.clone().add(new THREE.Vector3(-0.05, 0.02, -0.1)), way: v3(-0.1, 0.95, -0.1) };
+/** 1 tepat di detik ketukan, turun ke 0 di antaranya. Turunnya cepat, mundurnya lebih pelan. */
+const knockAt = (t: number, times: number[]) => Math.max(0, ...times.map((h) => { const d = t - h, k = d < 0 ? 1 + d / 0.12 : 1 - d / 0.17; return k <= 0 ? 0 : k * k * (3 - 2 * k); }));
+
+/** Gerakan yang memakai alatnya. Di gerakan lain alat yang sama dibawa menggantung. */
+const SWING = new Set<Act>(['sapu', 'serok', 'siram']);
+const CARRIED: Record<string, true> = { sapuBawa: true, gemborBawa: true };
+/** Kepala corong gembor dari telapak tangan. */
+const ROSE = new THREE.Vector3(0, -0.05, 0.38);
+
 /** Barang yang dipegang, ditulis di ruang dunia pada frame pertama lalu dipasang ke tulang tangan kanan. */
-function propShapes(first: Map<string, THREE.Matrix4[]>): Record<Prop, THREE.BufferGeometry> {
-  const hand = HAND, cyl = (r0: number, r1: number, h: number, n = 8, open = false) => new THREE.CylinderGeometry(r0, r1, h, n, 1, open);
-  const held = (act: Act, make: (at: THREE.Vector3) => THREE.BufferGeometry[]) => {
-    const m = first.get(act)![hand], at = PALM.clone().applyMatrix4(m), g = mergeGeometries(make(at))!;
+function propShapes(first: Map<string, THREE.Matrix4[]>): Record<string, THREE.BufferGeometry> {
+  const cyl = (r0: number, r1: number, h: number, n = 8, open = false) => new THREE.CylinderGeometry(r0, r1, h, n, 1, open);
+  const held = (act: Act, make: (at: THREE.Vector3) => THREE.BufferGeometry[], hand = HAND) => {
+    const m = first.get(act)![hand], at = (hand === HAND ? PALM : PALM_L).clone().applyMatrix4(m), g = mergeGeometries(make(at))!;
     g.applyMatrix4(m.clone().invert());
     const n = g.attributes.position.count, col = g.attributes.color, fill = (k: string, size: number, v: number[]) => { const a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(v, i * size); g.setAttribute(k, new THREE.BufferAttribute(a, size)); };
     fill('skinIndex', 4, [hand, 0, 0, 0]); fill('skinWeight', 4, [1, 0, 0, 0]); fill('kind', 1, [1]);
@@ -155,16 +237,29 @@ function propShapes(first: Map<string, THREE.Matrix4[]>): Record<Prop, THREE.Buf
     return pack(mergeVertices(g, 1e-4));
   };
   const canopy = (p: THREE.Vector3) => { const g = new THREE.SphereGeometry(0.62, 8, 4, 0, Math.PI * 2, 0, 1.05).scale(1, 0.62, 1), under = g.clone().scale(0.985, 0.985, 0.985); under.index!.array.reverse(); under.computeVertexNormals(); return [paint(g.translate(p.x * 0.5, 1.82, p.z - 0.12), '#ffffff'), paint(under.translate(p.x * 0.5, 1.82, p.z - 0.12), '#8d8d88')]; };
+  const broom = (p: THREE.Vector3, d: THREE.Vector3, len = 1.02) => { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), d); return [paint(cyl(0.012, 0.012, len + 0.3, 6).translate(0, -(len - 0.3) / 2, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#9a7245'), paint(cyl(0.035, 0.12, 0.34, 9).translate(0, -len + 0.08, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#8b7443')]; };
+  const can = (p: THREE.Vector3) => canShape().map((g) => g.translate(p.x, p.y, p.z));
   return {
     payung: held('payung', (p) => [...canopy(p), paint(cyl(0.009, 0.009, 1.15, 5).translate(p.x, p.y + 0.45, p.z), '#3c3d40')]),
-    sapu: held('sapu', (p) => { const tip = broomTip(p), d = tip.clone().sub(p), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.clone().normalize()), len = d.length(); return [paint(cyl(0.012, 0.012, len + 0.55, 6).translate(0, -(len - 0.55) / 2, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#9a7245'), paint(cyl(0.035, 0.12, 0.42, 9).translate(0, -len + 0.1, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#8b7443')]; }),
-    gembor: held('siram', (p) => [paint(cyl(0.095, 0.11, 0.2, 12).translate(p.x, p.y - 0.17, p.z), '#ffffff'), paint(cyl(0.014, 0.024, 0.32, 7).rotateX(1.05).translate(p.x, p.y - 0.13, p.z + 0.22), '#ffffff'), paint(cyl(0.05, 0.02, 0.05, 10).rotateX(1.05).translate(p.x, p.y - 0.05, p.z + 0.36), '#dadada'), paint(new THREE.TorusGeometry(0.08, 0.011, 5, 10, Math.PI).rotateY(Math.PI / 2).translate(p.x, p.y - 0.07, p.z), '#ffffff')]),
+    sapu: held('sapu', (p) => broom(p, sweepAt(0).way)),
+    // Dibawa berjalan: gagang tegak, kepala sapu di dekat kaki.
+    sapuBawa: held('bawa', (p) => broom(p, new THREE.Vector3(-0.12, -1, 0.1).normalize(), 0.42)),
+    gembor: held('siram', can), gemborBawa: held('bawa', can),
+    pengki: held('bawa', (p) => panShape().map((g) => g.rotateX(0.5).translate(p.x, p.y - 0.1, p.z + 0.1)), HAND_L),
+    botol: held('minum', (p) => [paint(cyl(0.03, 0.03, 0.17, 8).rotateX(0.5).translate(p.x, p.y + 0.02, p.z + 0.03), '#bfe0ea'), paint(cyl(0.014, 0.014, 0.03, 6).rotateX(0.5).translate(p.x, p.y + 0.11, p.z + 0.08), '#2f6fb0')]),
     // Kentongan bambu dengan celah di tengahnya, dan senter yang menghadap ke depan.
-    kentongan: held('bawa', (p) => [paint(cyl(0.05, 0.05, 0.34, 10).translate(p.x, p.y - 0.12, p.z + 0.03), '#a67f42'), boxGeo(p.x, p.y - 0.12, p.z + 0.08, 0.018, 0.2, 0.01, '#2a1d10'), paint(cyl(0.053, 0.053, 0.02, 10).translate(p.x, p.y + 0.04, p.z + 0.03), '#6e5226')]),
-    senter: held('bawa', (p) => [paint(cyl(0.02, 0.02, 0.16, 8).rotateX(1.35).translate(p.x, p.y - 0.03, p.z + 0.06), '#2b2d30'), paint(cyl(0.036, 0.024, 0.05, 10).rotateX(1.35).translate(p.x, p.y - 0.05, p.z + 0.16), '#c9cdd0')]),
+    kentongan: held('siaga', (p) => [paint(cyl(0.055, 0.055, 0.36, 12).translate(p.x, p.y + 0.03, p.z + 0.015), '#a67f42'), boxGeo(p.x - 0.02, p.y + 0.05, p.z + 0.067, 0.02, 0.2, 0.012, '#2a1d10', { ry: -0.35 }), ...[0.2, -0.14].map((y) => paint(cyl(0.058, 0.058, 0.022, 12).translate(p.x, p.y + y, p.z + 0.015), '#6e5226'))], HAND_L),
+    pemukul: held('siaga', (p) => { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), READY.way); return [paint(cyl(0.011, 0.009, 0.3, 7).translate(0, 0.09, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#7a5630'), paint(cyl(0.017, 0.017, 0.05, 8).translate(0, 0.235, 0).applyQuaternion(q).translate(p.x, p.y, p.z), '#5a3d22')]; }),
+    // Badan senter, kepala, dan kaca yang menyala. Tegak lurus ke depan, sama dengan arah cahayanya.
+    senter: held('senter', (p) => [paint(cyl(0.02, 0.02, 0.18, 10).rotateX(Math.PI / 2 + 0.2).translate(p.x, p.y - 0.01, p.z + 0.05), '#2b2d30'), paint(cyl(0.036, 0.022, 0.05, 12).rotateX(Math.PI / 2 + 0.2).translate(p.x, p.y - 0.03, p.z + 0.16), '#c9cdd0')]),
+    gelas: held('ngopi', (p) => [paint(cyl(0.034, 0.028, 0.09, 12).translate(p.x + 0.02, p.y + 0.02, p.z + 0.02), '#d8dfe0'), paint(cyl(0.03, 0.03, 0.004, 12).translate(p.x + 0.02, p.y + 0.064, p.z + 0.02), '#3a2214')]),
     belanja: held('bawa', (p) => [paint(new THREE.SphereGeometry(0.14, 9, 7).scale(0.75, 1.15, 1).translate(p.x, p.y - 0.27, p.z), '#ffffff'), boxGeo(p.x, p.y - 0.07, p.z, 0.02, 0.14, 0.1, '#ffffff')]),
   };
 }
+
+/** Gembor dari titik pegangannya, dan pengki dengan mulut ke arah +z. Dipakai juga saat alatnya tergeletak. */
+export const canShape = () => { const cyl = (a: number, b: number, h: number, n: number) => new THREE.CylinderGeometry(a, b, h, n); return [paint(cyl(0.095, 0.11, 0.2, 12).translate(0, -0.17, 0), '#ffffff'), paint(cyl(0.014, 0.024, 0.32, 7).rotateX(1.05).translate(0, -0.13, 0.22), '#ffffff'), paint(cyl(0.05, 0.02, 0.05, 10).rotateX(1.05).translate(0, -0.05, 0.36), '#dadada'), paint(new THREE.TorusGeometry(0.08, 0.011, 5, 10, Math.PI).rotateY(Math.PI / 2).translate(0, -0.07, 0), '#ffffff')]; };
+export const panShape = () => [boxGeo(0, 0.012, 0, 0.3, 0.012, 0.24, '#c2413a'), boxGeo(-0.15, 0.045, -0.02, 0.012, 0.08, 0.2, '#a83630'), boxGeo(0.15, 0.045, -0.02, 0.012, 0.08, 0.2, '#a83630'), boxGeo(0, 0.05, -0.12, 0.3, 0.09, 0.012, '#a83630'), boxGeo(0, 0.08, -0.22, 0.03, 0.025, 0.22, '#8f2d28')];
 
 // ---------- Kucing kampung ----------
 interface Cat { x: number; z: number; rot: number; phase: number; to: [number, number]; rest: number; speed: number; coat: THREE.Color; size: number }

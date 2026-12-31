@@ -3,6 +3,7 @@ import doorData from '../data/doors.json';
 import facilities from '../data/facilities.json';
 import tenantData from '../data/tenants.json';
 import * as talkWith from './interview';
+import { addMonths, dateText, dayOfMonth, isWeekend, monthOf, weekday } from './calendar';
 import { between, clamp, pick, rand, rupiah } from './random';
 import { LOCATIONS, buyBlocker, canTravel, makeDoors, terms, upfront, type PayWay } from './expansion';
 import { DESIGNS, PHASES, PLOT_INFO, TOP_TIER, activeBuild, buildBlocker, buildCost, buildDays, buildOn, designIds, newDoors, oldRow, phaseAt, progress, upgradeBlocker, upgradeCost } from './build';
@@ -13,10 +14,8 @@ import type {
   Applicant, Approach, DesignId, Door, DoorStatus, EventKind, FacilityId, GameEvent, GameState, Lease, Ledger, LocationId, Tenant, TenantType,
 } from './types';
 
-/** Kalender: tiap game baru mulai 1 Januari. Februari selalu 28 hari, tidak ada tahun kabisat. */
-const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-const LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], YEAR = 365;
 export { rupiah };
+export { addMonths, dateText, dayOfMonth, isWeekend, monthOf, weekday };
 const emptyLedger = (): Ledger => ({ rent: 0, upkeep: 0, repairs: 0, facilities: 0, property: 0, other: 0 });
 
 export function newGame(seed = Date.now() | 0): GameState {
@@ -45,21 +44,6 @@ export const getDoor = (s: GameState, id: number): Door => {
   if (!door) throw new Error(`Pintu ${id} tidak ada`);
   return door;
 };
-/** `day` hari ke berapa sejak mulai main. Bulannya dihitung terus: Januari tahun kedua adalah bulan 13. */
-function calendar(day: number) {
-  const year = Math.floor((day - 1) / YEAR); let date = day - year * YEAR, m = 0;
-  while (date > LENGTHS[m]) date -= LENGTHS[m++];
-  return { year, m, date };
-}
-export const monthOf = (day: number) => { const c = calendar(day); return c.year * 12 + c.m + 1; };
-export const dayOfMonth = (day: number) => calendar(day).date;
-/** Tanggal yang sama beberapa bulan kemudian. Dari tanggal 31 ke bulan yang lebih pendek, jatuhnya di hari terakhir bulan itu. */
-export function addMonths(day: number, months: number) {
-  const c = calendar(day), total = c.year * 12 + c.m + months, m = total % 12;
-  return Math.floor(total / 12) * YEAR + LENGTHS.slice(0, m).reduce((a, b) => a + b, 0) + Math.min(c.date, LENGTHS[m]);
-}
-export const isWeekend = (day: number) => day % 7 === 6 || day % 7 === 0;
-export const dateText = (day: number) => { const c = calendar(day); return `${c.date} ${MONTHS[c.m]}${c.year ? ` thn ${c.year + 1}` : ''}`; };
 export const daysLate = (s: GameState, lease: Lease) => (lease.arrears ? s.day - lease.arrears.startDay + 1 : 0);
 export const excuseOf = (lease: Lease) => tenantData.excuses[lease.arrears?.excuse ?? 0];
 
@@ -102,6 +86,8 @@ function money(s: GameState, amount: number, bucket: keyof Ledger) {
   s.cash += amount;
   s.ledger[bucket] += amount;
 }
+/** Bayar kebutuhan kecil sehari-hari dari kas. */
+export const spend = (s: GameState, amount: number) => money(s, -amount, 'other');
 const addRep = (s: GameState, v: number) => { s.reputation = clamp(s.reputation + v, 0, 100); };
 
 // ---------- Calon penyewa ----------
@@ -596,7 +582,8 @@ export function advanceDay(s: GameState): GameEvent[] {
   }
 
   out.push(...tick(s));
-  if (dayOfMonth(s.day) === 1) closeMonth(s, push);
+  // Simpanan dari kalender lama bisa bertemu tanggal 1 dua kali, tapi satu bulan hanya ditutup sekali.
+  if (dayOfMonth(s.day) === 1 && s.reports.at(-1)?.month !== monthOf(s.day) - 1) closeMonth(s, push);
   return out;
 }
 

@@ -231,6 +231,14 @@ const STEMS: Record<string, [number, number, number][]> = { mangga: [[0, 0, 0.24
 /** Tanaman kecil: satu tingkat detail, dan tidak digambar dari jauh. Isinya jarak tampilnya. */
 const SMALL: Record<string, number> = { rumput: 34, semak: 60, pucuk: 70, kembang: 42, kembang2: 42, rambat: 75 };
 const reachOf = (name: string) => SMALL[name] ?? (name.startsWith('pot') ? 60 : 230);
+/** Tanaman pengisi dan jari-jarinya, lalu ruang yang dibutuhkan tanaman utama. */
+const FILL: Record<string, number> = { semak: 0.4, kembang: 0.14, kembang2: 0.14 };
+const ROOM: Record<string, number> = { mangga: 0.3, ketapang: 0.3, angsana: 0.35, kelapa: 0.35, pisang: 0.6, tabebuya: 0.25, bugenvil: 0.3, palem: 0.4, pucuk: 0.35 };
+/** Kedua ujung pulau taman membulat, jadi sudut kotaknya bukan tanah. */
+const offIsland = ({ x, z }: { x: number; z: number }) => {
+  const r = (ISLAND.x1 - ISLAND.x0) / 2, cx = (ISLAND.x0 + ISLAND.x1) / 2, cz = Math.min(Math.max(z, ISLAND.z0 + r), ISLAND.z1 - r);
+  return x > ISLAND.x0 && x < ISLAND.x1 && z > ISLAND.z0 && z < ISLAND.z1 && Math.hypot(x - cx, z - cz) > r - 0.12;
+};
 interface Plant { x: number; z: number; y: number; s: number; ry: number; tint: THREE.Color }
 interface Kind { plants: Plant[]; meshes: THREE.InstancedMesh[]; near: number; far: number }
 
@@ -275,6 +283,8 @@ export class Vegetation {
     }
   }
 
+  /** Semua tanaman selain rumput dan rambatan, untuk warga yang menyiram. */
+  get list() { return [...this.kinds].flatMap(([species, k]) => (species === 'rumput' || species === 'rambat' ? [] : k.plants.map((p) => ({ species, x: p.x, z: p.z, y: p.y, size: p.s })))); }
   /** Tajuk pohon besar, supaya hujan berkurang di bawahnya. */
   get crowns() {
     return ['angsana', 'mangga', 'ketapang'].flatMap((name) => {
@@ -293,25 +303,25 @@ export class Vegetation {
   private place() {
     const { r } = this;
     // Peneduh di pulau taman, sudut kompleks, dan tepi jalan. Tidak ada yang di jalur kendaraan.
-    this.add('mangga', (ISLAND.x0 + ISLAND.x1) / 2, 0.6, 1.2, ISLAND.h); this.add('ketapang', 17, 13.6, 0.95); this.add('mangga', -22.6, 13.4, 0.75); this.add('angsana', -22.5, -25.6, 0.85); this.add('ketapang', 16.8, -18, 0.95);
-    this.add('pisang', -22.5, -7.5, 0.8); this.add('pisang', 14.8, -20.4, 0.8); this.add('kelapa', 1.5, -27.6, 0.95); this.add('kelapa', 24.7, 17.8, 1.05);
-    for (const [x, z, name, s] of [[-27.4, 21.2, 'angsana', 1], [25.4, 21.2, 'angsana', 0.95], [45, 21.3, 'ketapang', 1.05], [-46, 21.2, 'ketapang', 1], [-24.2, 36, 'ketapang', 0.8], [13, 36.1, 'mangga', 0.72], [33, 36.1, 'angsana', 0.8], [-44, 36, 'mangga', 0.8], [62, 21, 'angsana', 1.1], [-63, 21, 'mangga', 1.1]] as const) this.add(name, x, z, s);
+    this.add('mangga', (ISLAND.x0 + ISLAND.x1) / 2 - 0.3, 0.6, 1.08, ISLAND.h); this.add('ketapang', 17, 13.6, 0.95); this.add('mangga', -22.6, 13.4, 0.75); this.add('angsana', -22.5, -25.6, 0.85); this.add('ketapang', 16.8, -18, 0.95);
+    this.add('pisang', -22.5, -7.5, 0.8); this.add('pisang', 18.2, -20.6, 0.8); this.add('kelapa', 1.5, -27.6, 0.95); this.add('kelapa', 24.7, 17.8, 1.05);
+    for (const [x, z, name, s] of [[-27.4, 21.2, 'angsana', 1], [25.4, 21.2, 'angsana', 0.95], [45, 21.3, 'ketapang', 1.05], [-46, 21.2, 'ketapang', 1], [-22.3, 36, 'ketapang', 0.72], [13, 36.1, 'mangga', 0.72], [33, 36.1, 'angsana', 0.8], [-44, 36, 'mangga', 0.8], [62, 21, 'angsana', 1.1], [-63, 21, 'mangga', 1.1]] as const) this.add(name, x, z, s);
     for (const [x, z, name, s] of [[-26, -21, 'mangga', 0.95], [-26.1, -6, 'ketapang', 0.9], [-26, 7.5, 'mangga', 0.85], [-26.2, 16.5, 'mangga', 0.95], [-16, -31, 'mangga', 0.95], [-5, -31.2, 'ketapang', 0.9], [8, -31, 'mangga', 1], [19, -31.2, 'angsana', 0.85], [25.6, -12, 'mangga', 0.85], [25.6, 3, 'ketapang', 0.85]] as const) if (!this.busy(x, z)) this.add(name, x, z, s);
     for (const [x, z, s, y] of [[-23.2, 20.9, 0.6, 0.2], [-15.05, 20.88, 0.62, 0.2], [-4.6, 20.86, 0.7, 0.2], [5.3, 20.86, 0.75, 0.2], [16.2, 20.86, 0.75, 0.2], [19.6, 20.86, 0.65, 0.2], [(ISLAND.x0 + ISLAND.x1) / 2, 5.6, 0.7, ISLAND.h], [15.4, 18.6, 0.9, 0], [-1.6, 36.5, 0.75, 0], [-12.8, 36.5, 0.75, 0]]) this.add('bugenvil', x, z, s, y);
     // Pot di teras, tepi jalur, dan depan rumah. Jaraknya sengaja tidak rata.
-    for (const [x, z] of [[-13.75, 1.7], [-13.8, 14.4], [-14.3, 14.9], [-15.6, 19.2], [-21, 15.6], [-15.9, 15.7], [-4.9, 10.7], [-4.2, -1.6], [-1.6, -1.5], [2.1, 13.9], [1.6, 15.5], [2.2, -21.3], [-2.2, 17.1], [-10.95, 36.55], [-11.3, 36.7], [-6, 36.55], [-5.5, 36.65], [-3.4, 36.6], [-11.6, 36.6], [WARUNG_X - 3.1, 21.1], [WARUNG_X + 2.9, 21.1], [22, 36.6], [-20.6, 36.5], [29.8, 36.6]]) this.add(`pot${Math.floor(r() * 5)}`, x, z, 0.75 + r() * 0.5);
-    for (let i = 0; i < 9; i++) this.add(`pot${i % 5}`, ROW.front + 0.35, ROW.top - 0.45 - Math.floor(i / 3) * 4 - (i % 3) * 0.2 - 3.1, 0.5 + r() * 0.2, 0.14);
+    for (const [x, z] of [[-13.9, 1.7], [-14.1, 14.5], [-14.7, 14.45], [-15.6, 19.2], [-21, 15.6], [-15.9, 15.7], [-4.5, 10.75], [-4.5, -1.4], [-1.75, -1.4], [1.5, 14.8], [1.35, 17.2], [2.2, -21.3], [-1.35, 17.2], [-10.95, 36.65], [-11.5, 36.65], [-10.1, 36.7], [-4.1, 36.7], [-3.4, 36.65], [-12.05, 36.65], [WARUNG_X - 3.1, 21.1], [WARUNG_X + 2.9, 21.1], [23.4, 36.65], [-20.6, 36.5], [29.8, 36.6]]) this.add(`pot${Math.floor(r() * 5)}`, x, z, 0.75 + r() * 0.5);
+    for (let i = 0; i < 9; i++) this.add(`pot${i % 5}`, ROW.front + 0.35, ROW.top - 0.45 - Math.floor(i / 3) * 4 - (i % 3) * 0.3 - 2.7, 0.5 + r() * 0.2, 0.14);
     // Semak sepanjang tembok, pagar hidup di belakang Blok B, dan bak tanaman depan.
     const row = (x0: number, z0: number, x1: number, z1: number, gap: number, s: number, y = 0.05) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / gap); for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n + (r() - 0.5) * 0.25, z = z0 + ((z1 - z0) * i) / n + (r() - 0.5) * 0.25; if (Math.hypot(x + 22.4, z - 8) > 1.3 && !(z > 18 && z < 20 && Math.abs(x) < 7.5)) this.add('semak', x, z, s * (0.8 + r() * 0.45), y); } };
     row(-22.9, -27.6, 19.6, -27.6, 1.8, 1.2); row(-22.8, -24.5, -22.8, 18.4, 1.9, 1.1); row(20.1, -25.5, 20.1, 18.6, 1.8, 0.6); row(-7, 18.8, 7, 18.8, 1.25, 0.7);
     row(8.1, -20.4, 8.1, 13.4, 0.95, 0.5); row(3, 14.8, 8, 14.8, 0.95, 0.5); row(14.3, 9.9, 18.9, 9.9, 1.1, 0.6); row(14.4, -14.2, 18.8, -14.2, 1.1, 0.6); row(-6.5, 20.9, 6.6, 20.9, 1.9, 0.5, 0.2); row(14.9, 20.9, 20.4, 20.9, 1.7, 0.5, 0.2);
-    for (const [x, z] of [[-6.7, -1.9], [-7.2, 3.4], [-6.1, 3.2], [-6.6, 7.1]]) this.add('semak', x, z, 0.5, ISLAND.h);
-    for (const [x, z] of [[23.3, 21], [-29, 20.7], [38.8, 20.8], [-38, 20.7]]) { this.add('semak', x, z, 0.8 + r() * 0.8); if (r() < 0.6) this.add('semak', x + (r() - 0.5) * 1.4, z + (r() - 0.5) * 0.5, 0.6 + r() * 0.5); }
+    for (const [x, z] of [[-6.7, -1.9], [-7.2, 3.4], [-6.1, 3.2], [-6.6, 6.7]]) this.add('semak', x, z, 0.5, ISLAND.h);
+    for (const [x, z] of [[23.3, 21.3], [-29, 21.3], [38.8, 21.3], [-38, 21.3]]) { this.add('semak', x, z, 0.8 + r() * 0.8); if (r() < 0.6) this.add('semak', x + (r() - 0.5) * 1.4, z + (r() - 0.5) * 0.5, 0.6 + r() * 0.5); }
     // Penghijauan: tabebuya, palem, pucuk merah, bak kembang, dan rambatan di tembok keliling.
-    for (const [x, z, s] of [[-22.5, -15.5, 0.95], [-22.6, 1.5, 0.9], [-13, -27.5, 0.95], [6.5, -27.5, 1], [13, -27.4, 0.9], [17.2, 17.2, 0.85], [-36.5, 21.3, 1.05], [52.5, 21.2, 1], [-33.5, 36.1, 0.95], [24.4, 36.2, 0.9], [43, 36, 1]] as const) if (!this.busy(x, z)) this.add('tabebuya', x, z, s);
+    for (const [x, z, s] of [[-22.5, -15.5, 0.95], [-22.6, 1.5, 0.9], [-13, -27.5, 0.95], [6.5, -27.5, 1], [13, -27.4, 0.9], [17.2, 17.2, 0.85], [-36.5, 21.3, 1.05], [52.5, 21.2, 1], [-38.6, 36.1, 0.95], [21.4, 36.2, 0.9], [43, 36, 1]] as const) if (!this.busy(x, z)) this.add('tabebuya', x, z, s);
     for (const [x, z] of [[-22.7, -20.5], [-22.7, -11.4], [-22.7, -2.4], [-22.7, 5], [-19, -27.6], [-7.6, -27.6], [-2.6, -27.6], [10, -27.6], [20.05, -22], [20.05, -10.6], [20.05, -5.2], [20.05, 0.2], [20.05, 5.6], [18.4, 11.2], [15.1, -15.4], [-7, 18.75], [7, 18.75]]) this.add('palem', x, z, 0.85 + r() * 0.3, 0.05);
-    for (const [x, z] of [[-1.9, 18.7], [1.9, 18.7], [-3.4, 18.9], [3.4, 18.9], [14.5, 12.6], [14.5, 15.6], [14.4, -17], [14.4, -19.8], [-15.6, 20.9], [14.7, 20.9], [-21.7, 18.9], [8.1, -20.7], [8.1, 13.6]]) this.add('pucuk', x, z, 0.85 + r() * 0.3, z > 20 ? 0.2 : 0.05);
-    const beds: [number, number, number, number, number, number][] = [[-7.1, 21.2, 7.2, 21.2, 0.42, 0.23], [15, 21.25, 20.4, 21.25, 0.42, 0.23], [-23.6, 21.25, -21.7, 21.25, 0.42, 0.23], [-7.2, 18.15, -0.95, 18.15, 0.5, 0.05], [0.95, 18.15, 7.2, 18.15, 0.5, 0.05], [-7.7, -2.7, -5.7, -2.7, 0.45, ISLAND.h], [-7.7, 7.7, -5.7, 7.7, 0.45, ISLAND.h], [14.1, 10.4, 14.1, 17.8, 0.55, 0.05], [14.1, -21.2, 14.1, -14.6, 0.55, 0.05], [-21.5, -18, -21.5, -21.5, 0.5, 0.05]];
+    for (const [x, z] of [[-1.9, 18.7], [1.9, 18.7], [-3.4, 18.9], [3.4, 18.9], [14.5, 12.6], [14.5, 15.6], [14.4, -17], [14.4, -19.8], [18.9, -16.2], [14.7, 20.9], [-21.7, 18.9], [8.12, -20.4], [8.12, 13.4]]) this.add('pucuk', x, z, (x === 8.12 ? 0.6 : 0.85) + r() * 0.3, z > 20 ? 0.2 : 0.05);
+    const beds: [number, number, number, number, number, number][] = [[-7.1, 21.2, 7.2, 21.2, 0.42, 0.23], [15, 21.25, 20.4, 21.25, 0.42, 0.23], [-23.6, 21.25, -21.7, 21.25, 0.42, 0.23], [-7.2, 18.15, -0.95, 18.15, 0.5, 0.05], [0.95, 18.15, 7.2, 18.15, 0.5, 0.05], [-7.5, -2.4, -5.9, -2.4, 0.4, ISLAND.h], [-7.5, 7.4, -5.9, 7.4, 0.4, ISLAND.h], [14.1, 10.4, 14.1, 17.8, 0.55, 0.05], [14.1, -21.2, 14.1, -14.6, 0.55, 0.05], [-21.5, -18, -21.5, -21.5, 0.5, 0.05]];
     beds.forEach(([ax, az, bx, bz, gap, y], k) => { const n = Math.round(Math.hypot(bx - ax, bz - az) / gap); for (let i = 0; i <= n; i++) this.add((i >> 2) % 2 === k % 2 ? 'kembang' : 'kembang2', ax + ((bx - ax) * i) / n + (r() - 0.5) * 0.1, az + ((bz - az) * i) / n + (r() - 0.5) * 0.1, 0.75 + r() * 0.35, y); });
     const vines = (x0: number, z0: number, x1: number, z1: number, n: number, y: number, ry: number) => { for (let i = 0; i < n; i++) if (r() < 0.82) this.add('rambat', x0 + ((x1 - x0) * (i + 0.5)) / n + (x1 !== x0 ? (r() - 0.5) * 0.8 : 0), z0 + ((z1 - z0) * (i + 0.5)) / n + (z1 !== z0 ? (r() - 0.5) * 0.8 : 0), 0.95 + r() * 0.25, y, ry); };
     vines(-23.78, -27, -23.78, 18.5, 11, 2.38, Math.PI / 2); vines(20.58, -27, 20.58, 18.5, 11, 2.38, -Math.PI / 2); vines(-23, -28.38, 20, -28.38, 11, 2.38, 0);
@@ -331,7 +341,19 @@ export class Vegetation {
     for (const b of [...BEDS, ...PLANTERS]) { const area = (b.x1 - b.x0) * (b.z1 - b.z0); for (let i = 0; i < Math.min(170, area * 2.4); i++) this.add('rumput', b.x0 + 0.15 + r() * (b.x1 - b.x0 - 0.3), b.z0 + 0.15 + r() * (b.z1 - b.z0 - 0.3), 0.4 + r() * 0.7, b.h - 0.02); }
     along(-60, 20.27, 60, 20.27, 120, 0.1); along(-60, 20.92, 60, 20.92, 130, 0.14); along(-60, 23.75, 60, 23.75, 90, 0.12); along(-60, 33.3, 60, 33.3, 90, 0.12); along(-60, 36.8, 60, 36.8, 160, 0.3);
     for (const p of PLOTS.slice(0, 6)) for (let i = 0; i < 34; i++) { const e = r() < 0.75, x = p.x + (r() - 0.5) * p.w * 0.96, z = p.z + (e ? (r() < 0.5 ? -0.46 : 0.46) * p.d : (r() - 0.5) * p.d * 0.9); this.add('rumput', x, z, 0.35 + r() * 0.8, 0.04); }
-    for (let i = this.kinds.get('rumput')!.plants.length - 1; i >= 0; i--) { const p = this.kinds.get('rumput')!.plants[i]; if ((Math.min(Math.abs(p.x - IN_X), Math.abs(p.x - OUT_X)) < LANE + 0.6 && p.z > 14 && p.z < 24) || this.busy(p.x, p.z)) this.kinds.get('rumput')!.plants.splice(i, 1); }
+    for (let i = this.kinds.get('rumput')!.plants.length - 1; i >= 0; i--) { const p = this.kinds.get('rumput')!.plants[i]; if ((Math.min(Math.abs(p.x - IN_X), Math.abs(p.x - OUT_X)) < LANE + 0.6 && p.z > 14 && p.z < 24) || this.busy(p.x, p.z) || offIsland(p)) this.kinds.get('rumput')!.plants.splice(i, 1); }
+    this.thin();
+  }
+
+  /** Semak dan kembang hanya pengisi: yang menembus tanaman utama, patok lahan, atau lampu taman dibuang. */
+  private thin() {
+    const fixed = [...PLOTS.flatMap((p) => [-1, 1].flatMap((a) => [-1, 1].map((c) => ({ x: p.x + (a * p.w) / 2, z: p.z + (c * p.d) / 2, r: 0.2 })))), ...[-1.7, 1.7].map((x) => ({ x, z: 21.1, r: 0.1 }))];
+    const main = [...this.kinds].flatMap(([name, k]) => (name in FILL || !(name in ROOM) ? [] : k.plants.map((p) => ({ x: p.x, z: p.z, r: ROOM[name] * p.s }))));
+    for (const [name, r] of Object.entries(FILL)) {
+      const k = this.kinds.get(name); if (!k) continue;
+      const near = [...fixed, ...main, ...(name === 'semak' ? [] : this.kinds.get('semak')!.plants.map((p) => ({ x: p.x, z: p.z, r: 0.3 * p.s })))];
+      k.plants = k.plants.filter((p) => !near.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < q.r + r * p.s));
+    }
   }
 
   /** Pilih tingkat detail menurut jarak. Dihitung ulang hanya kalau kamera sudah pindah. `reach` 0-1 dari kualitas grafis. */

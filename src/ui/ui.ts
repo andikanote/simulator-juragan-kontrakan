@@ -1,3 +1,4 @@
+import { SELLERS, choices as offers, choose, type Order } from '../sim/bakso';
 import economy from '../data/economy.json';
 import facilities from '../data/facilities.json';
 import tenantData from '../data/tenants.json';
@@ -43,6 +44,8 @@ export interface Host {
   fast(on: boolean): void;
   /** Percepat jam sampai hari ditambah jam ini. */
   wait(until: number): void;
+  /** Juragan baru makan bakso: tenaganya pulih. */
+  eat(): void;
   travel(): void;
   restoreSafe(): void;
   options(): Record<OptionKey, string>;
@@ -50,7 +53,7 @@ export interface Host {
   /** Tombol Goodhand hanya untuk tester. */
   readonly tester: boolean;
 }
-export type OptionKey = 'jam' | 'batas' | 'grafis' | 'cuaca' | 'kamera' | 'suara' | 'karakter' | 'sorot';
+export type OptionKey = 'jam' | 'batas' | 'grafis' | 'cuaca' | 'kamera' | 'suara' | 'ramai' | 'karakter' | 'sorot';
 type Panel =
   | { kind: 'title'; hasSave: boolean; /** Sedang mengisi nama, untuk permainan baru atau simpanan lama. */ naming?: 'new' | 'continue'; wrong?: boolean }
   | { kind: 'book' | 'settings' | 'home' | 'wait' | 'broke' }
@@ -66,7 +69,8 @@ type Panel =
   /** Alat tester. */
   | { kind: 'goodhand'; note?: string }
   | { kind: 'visit'; visit: sim.Visit; result?: string }
-  | { kind: 'report'; report: MonthReport };
+  | { kind: 'report'; report: MonthReport }
+  | { kind: 'bakso'; order: Order };
 
 type Fps = { now: number; low: number; /** Angka yang dituju batas fps. */ goal: number; /** Sengaja digambar lebih jarang. */ rest: boolean; level: string };
 /** Satu baris: angka fps, penilaiannya terhadap batas yang dipilih, dan kualitas grafis yang sedang aktif. */
@@ -157,7 +161,7 @@ export class UI {
     this.hud.cine.hidden = !cine;
     this.hud.hud.hidden = cine || this.panel?.kind === 'title' || this.panel?.kind === 'interview' || this.panel?.kind === 'pause';
     this.set('cash', rupiah(s.cash));
-    this.set('date', sim.dateText(s.day));
+    this.set('date', `${sim.weekday(s.day)}, ${sim.dateText(s.day)}`);
     this.set('clock', clockText(s.hour));
     this.set('rep', `${ICONS.star}${Math.round(s.reputation)}`);
     this.set('sky', s.hour >= 6 && s.hour < 18 ? ICONS.sun : ICONS.moon);
@@ -311,6 +315,7 @@ export class UI {
       case 'shop': { const d = sim.getDoor(s, p.door); return shopView(s, d, p.shelf, this.host.roomPhoto(d), (f) => this.host.itemPhoto(f), p.note); }
       case 'plot': return plotView(s, p.plot, p.design, this.host.now(), (id, n) => this.host.designPhoto(id, n));
       case 'goodhand': return handView(s, p.note);
+      case 'bakso': return baksoView(s, p.order);
       case 'visit': return visitView(s, p.visit, p.result);
       case 'report': return reportView(s, p.report);
       case 'home': return `<h2>Rumah {juragan}</h2><p>Dari sini satu hari berlalu dalam ${economy.secondsPerDayFast} detik. Pilih kejadian yang menghentikan percepatan.</p>
@@ -321,7 +326,7 @@ export class UI {
           ${choices('Grafis', 'grafis', QUALITY, o.grafis)}
           ${choices('Batas fps', 'batas', LIMIT, o.batas)}<p class="soft">${this.speed.now ? `Tadi ${this.speed.now} fps, terendah ${this.speed.low}, grafis ${this.speed.level}. ` : ''}Hemat: 30 sampai 40 fps, perangkat lebih dingin. Maks mengikuti layar dan paling cepat panas.</p>
           ${choices('Kecepatan waktu', 'jam', PACES, o.jam)}<p class="soft">Satu hari lewat dalam ${Object.entries(economy.clockSpeed).map(([k, v]) => `${1440 / v} menit di ${k}`).join(', ')}.</p>
-          ${choices('Kamera', 'kamera', CAMERAS, o.kamera)}${choices('Cuaca', 'cuaca', ['otomatis', 'cerah', 'berawan', 'gerimis', 'hujan'], o.cuaca)}${choices('Suara lingkungan', 'suara', SOUND, o.suara)}
+          ${choices('Kamera', 'kamera', CAMERAS, o.kamera)}${choices('Cuaca', 'cuaca', ['otomatis', 'cerah', 'berawan', 'gerimis', 'hujan'], o.cuaca)}${choices('Keramaian jalan', 'ramai', ['jam ramai', 'sepi', 'ramai'], o.ramai)}<p class="soft">Jam ramai: padat hanya jam 08.00 sampai 09.00 dan 16.00 sampai 18.00, selebihnya lengang.</p>${choices('Suara lingkungan', 'suara', SOUND, o.suara)}
           ${o.karakter ? choices('Tampilan karakter (debug)', 'karakter', VIEWS, o.karakter) + choices('Karakter yang disorot', 'sorot', ['semua', 'juragan', 'penyewa', 'tukang', 'warga'], o.sorot) : ''}
         </div><div>
           <h3>Kontrol</h3><table class="tight"><tbody>
@@ -481,6 +486,7 @@ export class UI {
         if (visit) { this.host.changed(); return this.open({ kind: 'visit', visit }); }
         break;
       }
+      case 'bakso': if (p?.kind === 'bakso' && choose(s, p.order, v)) this.host.eat(); break;
       case 'talk': if (p?.kind === 'visit') sim.talk(s, p.visit, v as 'sabar' | 'tegas' | 'selidiki'); break;
       case 'ask': if (p?.kind === 'visit') p.result = sim.closeVisit(s, p.visit, v as 'lunas' | 'cicil'); break;
       case 'answer': s.testerAnswer = v as 'lanjut' | 'cukup'; this.host.changed(); return this.close();
@@ -635,6 +641,13 @@ function visitView(s: GameState, v: sim.Visit, result?: string) {
     ${v.done ? `<p><b>${result}</b></p><div class="row"><button class="main" data-do="close">Pamit</button></div>`
       : `${v.rounds < 3 ? `<h3>Pendekatan</h3><div class="row"><button data-do="talk" data-v="sabar">Sabar</button><button data-do="talk" data-v="tegas">Tegas</button><button data-do="talk" data-v="selidiki">${evidence ? 'Selidiki, tunjukkan bukti' : 'Selidiki'}</button><span class="soft">Sisa ${3 - v.rounds} kali bicara</span></div>` : ''}
         <h3>Tutup pembicaraan</h3><div class="row"><button class="main" data-do="ask" data-v="lunas">Minta lunas</button><button class="main" data-do="ask" data-v="cicil">Tawarkan cicilan 3 kali</button></div>`}`;
+}
+
+function baksoView(s: GameState, o: Order) {
+  const { name, cart } = SELLERS[o.seller], list = offers(s, o);
+  return `<h2>${name}</h2><p class="soft">${cart}. Sekali makan, tenaga {juragan} pulih penuh.</p><div class="talk">${o.lines.map((l) => `<div class="${l.who}">${l.text}</div>`).join('')}</div>
+    <div class="row">${list.map((c) => `<button ${c.price ? 'class="main" ' : ''}data-do="bakso" data-v="${c.id}" ${c.off ? 'disabled' : ''}>${c.text}${c.price ? ` ${rupiah(c.price)}` : ''}</button>`).join('')}
+    <button data-do="close">${o.step === 'selesai' ? 'Sama-sama' : 'Nanti saja'}</button></div>`;
 }
 
 function reportView(s: GameState, r: MonthReport) {

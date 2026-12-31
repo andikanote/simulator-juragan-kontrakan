@@ -4,7 +4,7 @@ import { flagPole } from './flag';
 import { layerMaterials, type Layer } from './materials';
 import { HOUSE, HOUSE_DOOR } from './house';
 import { MOSQUE } from './mosque';
-import { BACK_Z, BEDS, BIKES, CARS, DRAIN, GORENGAN_X, HOME, IN_X, ISLAND, LANE, LOT, OUT_X, PLANTERS, PLOTS, POS, WARUNG_X, YARD, ZEBRA_X, drainCovered } from './layout';
+import { BACK_Z, BEDS, BENCHES, BIKES, BINS, CARS, DRAIN, GORENGAN_X, HOME, IN_X, ISLAND, LANE, LOT, OUT_X, PLANTERS, PLOTS, POS, RACKS, TAP, WARUNG_X, YARD, ZEBRA_X, drainCovered } from './layout';
 
 const WALL = '#eee4d0', CAP = '#d2c8b4';
 /** Deret lama milik keluarga, tiga pintu. */
@@ -97,8 +97,14 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
   for (const { x, z: pz, w, d } of PLOTS) b.use('soil').box(x, 0, pz, w, 0.05, d, '#a98559');
 
   posRonda(b, put, bulb);
-  // Tempat sampah di ujung parkir motor
-  cyl(-4.1, 0, 12.3, 0.3, 0.25, 0.75, '#3b5d43'); b.box(-4.1, 0.75, 12.3, 0.6, 0.05, 0.6, '#2c4733').guard(-4.1, 12.3, 0.6, 0.6);
+  // Tempat sampah terbuka, merapat ke tepi supaya pelatarannya lapang. Isinya digambar di lifefx.ts.
+  for (const { x, z } of BINS) { cyl(x, 0, z, 0.3, 0.25, 0.72, '#3b5d43'); b.add(new THREE.TorusGeometry(0.3, 0.025, 6, 18).rotateX(Math.PI / 2).translate(x, 0.73, z), '#2c4733'); b.guard(x, z, 0.6, 0.6); }
+  // Rak alat kebersihan: dua tiang dan palang. Alatnya hilang dari rak saat dipinjam.
+  for (const { x, z } of RACKS) b.use('wood').box(x - 0.42, 0, z, 0.05, 1.25, 0.05, '#6d472c').box(x + 0.42, 0, z, 0.05, 1.25, 0.05, '#6d472c').box(x, 1.12, z, 0.92, 0.06, 0.06, '#8a5a34').box(x, 0.1, z, 0.92, 0.04, 0.24, '#8a5a34').guard(x, z, 0.92, 0.24);
+  // Keran di tiang tembok kecil dengan lantai semen
+  b.use('ceramic').box(TAP.x, 0, TAP.z, 0.3, 1, 0.16, '#c9d3d1').use('concrete').box(TAP.x, 0, TAP.z + 0.32, 0.6, 0.05, 0.5, '#8d877b').use('metal').box(TAP.x, 0.82, TAP.z + 0.14, 0.035, 0.035, 0.16, '#b98a34').box(TAP.x, 0.76, TAP.z + 0.2, 0.035, 0.07, 0.035, '#b98a34').box(TAP.x, 0.87, TAP.z + 0.13, 0.1, 0.02, 0.025, '#a83f34').guard(TAP.x, TAP.z, 0.3, 0.2);
+  for (const { x, z } of BENCHES) { b.use('wood').box(x, 0.36, z, 2.1, 0.06, 0.36, '#9c6b3f'); for (const s of [-0.85, 0.85]) b.box(x + s, 0, z, 0.08, 0.36, 0.3, '#6d472c'); b.guard(x, z, 2.1, 0.3, 0.42); }
+  b.use('plain');
   // Polisi tidur di jalur masuk dan keluar
   b.use('concrete'); for (const x of [IN_X, OUT_X]) for (const [w, y] of [[0.5, 0.02], [0.34, 0.035], [0.18, 0.05]]) b.box(x, 0, 15.4, LANE * 2, y, w, '#8d877b'); b.use('plain');
 
@@ -378,16 +384,13 @@ function grounds(b: Builder, put: Put) {
   b.use('plain');
 }
 
-/** Pilar, lentera, dan daun pagar besi yang terbuka. Palangnya ada di lot.ts. */
+/** Pilar dan lentera di mulut jalan masuk dan keluar. Tidak ada daun pintu, hanya palang parkir di lot.ts. */
 function gates(b: Builder, put: Put, bulb: Bulb) {
   for (const x of [IN_X, OUT_X]) {
     for (const s of [-1, 1]) {
       const px = x + s * (LANE + 0.4);
       b.use('plaster').solid(px, 0, 20, 0.8, 2.35, 0.8, '#d9cfba').use('concrete').box(px, 2.35, 20, 1, 0.14, 1, CAP).box(px, 2.49, 20, 0.7, 0.12, 0.7, '#cfc6b3');
       b.use('metal').box(px, 1.95, 20.48, 0.24, 0.05, 0.2, '#2b2a29').box(px, 1.5, 20.48, 0.2, 0.05, 0.18, '#2b2a29'); bulb(px, 1.75, 20.5, s < 0 ? 2 : 0, 0.09);
-      b.use('metal'); for (let i = 0; i <= 7; i++) b.box(x + s * (LANE - 0.06), 0.1, 19.5 - i * 0.26, 0.04, 1.55, 0.04, '#26262a');
-      for (const y of [0.2, 0.9, 1.55]) b.box(x + s * (LANE - 0.06), y, 18.6, 0.05, 0.05, 1.86, '#26262a');
-      b.guard(x + s * (LANE - 0.06), 18.6, 0.06, 1.9, 1.7);
     }
   }
   // Papan arah di sisi gerbang, terbaca dari jalan
@@ -402,6 +405,8 @@ function posRonda(b: Builder, put: Put, bulb: Bulb) {
   b.gable(x, 2.4, z, 5.4, 4.9, 0.9, '#a8553a'); b.use('tile').box(x, 3.24, z, 0.36, 0.12, 4.95, '#8c4a34');
   b.use('wood').solid(x, 0.42, z, 2.2, 0.12, 0.9, '#9c6b3f').box(x, 0, z, 1.8, 0.42, 0.2, '#83583a');
   for (const dz of [-1, 1]) b.solid(x, 0.28, z + dz, 2.2, 0.1, 0.35, '#9c6b3f').box(x, 0, z + dz, 1.8, 0.28, 0.15, '#83583a');
+  // Teko kopi di tengah meja. Gelasnya digambar di lifefx.ts karena bisa diangkat.
+  b.use('metal').add(new THREE.CylinderGeometry(0.06, 0.085, 0.17, 12).translate(x + 0.02, 0.625, z), '#5f7f8c').add(new THREE.CylinderGeometry(0.02, 0.055, 0.04, 10).translate(x + 0.02, 0.73, z), '#4c6873').box(x + 0.12, 0.64, z, 0.09, 0.025, 0.025, '#5f7f8c').box(x - 0.09, 0.63, z, 0.025, 0.1, 0.025, '#2b2a29'); b.use('wood');
   // Dinding rendah di belakang, kentongan, dan papan nama
   b.solid(x, 0.05, z - 1.95, 4, 0.85, 0.08, '#8a5a35').box(x, 0.9, z - 1.95, 4.1, 0.07, 0.16, '#6d472c');
   b.box(x + 1.7, 2.1, z + 1.85, 0.03, 0.35, 0.03, '#3a2c20').add(new THREE.CylinderGeometry(0.09, 0.09, 0.6, 10).translate(x + 1.7, 1.8, z + 1.85), '#8f6a3c').box(x + 1.7, 1.62, z + 1.94, 0.03, 0.36, 0.02, '#1f1610');

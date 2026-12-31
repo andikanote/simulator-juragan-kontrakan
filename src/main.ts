@@ -13,7 +13,12 @@ import * as sim from './sim/sim';
 import { callName, withName } from './sim/owner';
 import type { GameState, Tenant } from './sim/types';
 import { UI } from './ui/ui';
-import { Crowd } from './world/crowd';
+import { Crowd, type Busy } from './world/crowd';
+import { Life } from './world/life';
+import { Inspector } from './world/npc';
+import { TOUCH } from './world/people';
+import { Beam } from './world/beam';
+import { newOrder } from './sim/bakso';
 import { DoorViews } from './world/doors';
 import { buildKampung } from './world/kampung';
 import { LAMP_2700K, MAX_LAMPS, U, glowMaterial } from './world/materials';
@@ -82,6 +87,13 @@ await tahap(0.5, 'Memanggil warga');
 const crowd = new Crowd(scene, (p) => pushOut(p, kampung.colliders, 0.15), (p) => pushOut(p, kampung.colliders, 0.22));
 const [juned, carts] = await Promise.all([loadJuned(), loadCarts()]);
 crowd.useCarts(scene, carts);
+/** Warga dengan kegiatan yang punya tujuan. Titik kosong dibaca dari daftar tabrakan yang sama dengan pemain. */
+const life = new Life({
+  free: (x, z, r) => !kampung.colliders.some((c) => !c.y0 && x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r), push: (p) => pushOut(p, kampung.colliders, 0.2), height, solid: () => kampung.colliders.filter((c) => !c.y0),
+  length: (a) => crowd.people.length(a), spout: crowd.people.spout, tips: crowd.people.tips, touch: TOUCH,
+}, plants.list);
+crowd.live(scene, life);
+const inspector = debug ? new Inspector(scene, life, () => player.pos) : null;
 const player = new Player(juned, scene, canvas, kampung.colliders, height);
 await tahap(0.62, 'Menyiapkan cuaca');
 const weather = new Weather(scene);
@@ -90,6 +102,7 @@ const water = new Splash(scene, kampung.ground, kampung.plots, shelter.top);
 const ambient = new Ambient();
 player.onStep = (...a) => { water.foot(...a); ambient.step(a[5]); };
 weather.onThunder = (d) => ambient.thunder(d);
+crowd.onShout = (x, z) => ambient.ting(x, z);
 const visitors = new Visitors(scene, kampung.colliders, height);
 visitors.onStep = (...a) => water.foot(...a);
 const sites = new Sites(scene, kampung.mats, kampung.colliders);
@@ -101,8 +114,8 @@ visitors.onSay = (id, text, at) => { const t = guests.get(id); if (t && ui.panel
 const lot = new Lot(scene, kampung.colliders);
 const commute = new Commute(scene, kampung.colliders, crowd);
 const flag = new Flag(scene), ronda = new Ronda(), dialog = new Dialog();
-/** Cahaya senter orang yang keliling. */
-const torch = new THREE.Vector4(0, 0.6, 0, 0), earRight = new THREE.Vector3();
+/** Pendar kecil di kaca senter, dan berkas cahayanya. */
+const torch = new THREE.Vector4(0, 0.6, 0, 0), earRight = new THREE.Vector3(), beamAt = new THREE.Vector3(), beamWay = new THREE.Vector3(0, 0, 1), beam = new Beam(scene);
 sites.onDoors = () => doors.sync();
 sites.onNews = (text) => ui.toast(text);
 visitors.onViewed = (id) => {
@@ -151,13 +164,13 @@ type Limit = keyof typeof LIMITS;
 let limit: Limit = (localStorage.getItem('juragan-batas') as Limit | null) ?? '60';
 if (!(limit in LIMITS)) limit = '60';
 let saving: Promise<unknown> = Promise.resolve();
-const persist = () => { saving = saving.then(() => save('utama', state)).catch(() => ui.toast('Simpanan gagal ditulis di browser ini.', 'bad')); };
+const persist = () => { state.life = life.save(); saving = saving.then(() => save('utama', state)).catch(() => ui.toast('Simpanan gagal ditulis di browser ini.', 'bad')); };
 const nearHome = () => player.pos.z > STREET.z1 - 0.5 && Math.abs(player.pos.x - HOME.x) < 7;
 
 const ui = new UI(document.querySelector('#ui')!, {
   state: () => state,
   start(fresh, owner) {
-    if (fresh) state = sim.newGame();
+    if (fresh) state = sim.newGame(); else life.restore(state.life);
     if (state.cash < purse) state.cash = purse;
     if (owner) state.owner = owner;
     if (owner || purse) persist();
@@ -176,7 +189,7 @@ const ui = new UI(document.querySelector('#ui')!, {
   designPhoto: (id, rooms) => photo(`desain ${id} ${rooms}`, () => designPhoto(renderer, kampung.mats, id, rooms)),
   now: () => built,
   tester: import.meta.env.DEV || debug,
-  options: () => ({ jam: clockPace, batas: limit, grafis: choice, cuaca: weather.mode, kamera: player.view, suara: ambient.on ? 'nyala' : 'mati', karakter: debug ? CHAR_VIEWS[U.uView.value] : '', sorot: PICKS[PICK_ID.indexOf(U.uPick.value)] }),
+  options: () => ({ jam: clockPace, batas: limit, grafis: choice, cuaca: weather.mode, kamera: player.view, suara: ambient.on ? 'nyala' : 'mati', ramai: crowd.busy, karakter: debug ? CHAR_VIEWS[U.uView.value] : '', sorot: PICKS[PICK_ID.indexOf(U.uPick.value)] }),
   setOption(key, value) {
     if (key === 'jam') clockPace = value as Pace;
     else if (key === 'batas') { limit = value as Limit; governor.reset(); localStorage.removeItem(`juragan-beban-${level}`); resize(); }
@@ -184,6 +197,7 @@ const ui = new UI(document.querySelector('#ui')!, {
     else if (key === 'kamera') { player.setView(value as View); return; }
     else if (key === 'karakter') { U.uView.value = Math.max(0, CHAR_VIEWS.indexOf(value)); crowd.people.wire(U.uView.value === 1); return; }
     else if (key === 'sorot') { U.uPick.value = PICK_ID[Math.max(0, PICKS.indexOf(value))]; return; }
+    else if (key === 'ramai') crowd.busy = value as Busy;
     else if (key === 'suara') ambient.set(value === 'nyala');
     else setQuality(value as Choice);
     localStorage.setItem(`juragan-${key}`, value);
@@ -194,6 +208,7 @@ const ui = new UI(document.querySelector('#ui')!, {
     fast = on; fastClock = 0; endWait();
   },
   wait(until) { waiting = until; },
+  eat() { player.stamina.left = 1; player.stamina.tired = false; ambient.ting(player.pos.x, player.pos.z); },
   travel() {
     ui.close();
     if (ui.panel) return;
@@ -204,6 +219,7 @@ const ui = new UI(document.querySelector('#ui')!, {
     const { owner } = state;
     state = (await load('aman')) ?? sim.newGame();
     state.owner ||= owner;
+    life.restore(state.life);
     persist();
     ui.toast(`Kembali ke ${sim.dateText(state.day)}.`);
   },
@@ -254,6 +270,7 @@ function target(): Target | null {
     const b = visitors.body(a.id);
     if (b && a.stage !== 'lihat') consider(b.pos.x, b.pos.z, 3, { text: `${a.stage === 'bicara' ? 'Lanjut bicara dengan' : 'Ngobrol dengan'} ${a.tenant.name}`, go: () => ui.interview(a.id) });
   }
+  for (const s of crowd.sellers) if (s.free) consider(s.x, s.z, 3, { text: `Panggil ${s.name}, tukang bakso`, go: () => ui.open({ kind: 'bakso', order: newOrder(s.id as 0 | 1, state.day + Math.floor(state.hour)) }) });
   PLOTS.forEach((p, i) => {
     const b = buildOn(state, i);
     if (b?.done) return;
@@ -271,6 +288,7 @@ addEventListener('keydown', (e) => {
   // Saat dijeda, tombol main yang biasa juga melanjutkan permainan.
   if (ui.panel?.kind === 'pause') { if (/^(Escape|Space|Enter|Key[WASD]|Arrow\w+)$/.test(e.code)) { e.preventDefault(); ui.close(); } return; }
   if (e.code === 'Escape') { if (fast || waiting) ui.act('stopfast'); else if (ui.panel) ui.close(); else ui.act('pause'); }
+  else if (e.code === 'KeyI' && inspector) { inspector.toggle(e.shiftKey); }
   else if (e.code === 'KeyB') { if (ui.panel?.kind === 'book') ui.close(); else if (!ui.panel) ui.act('book'); }
   else if (e.code === 'KeyM' && (!ui.panel || ui.panel.kind === 'map')) { if (ui.panel) ui.close(); else ui.act('map'); }
   else if (e.code === 'KeyT' && (!ui.panel || ui.panel.kind === 'shop')) { if (ui.panel) ui.close(); else ui.act('shop'); }
@@ -366,6 +384,7 @@ function fit(w: number, h: number) {
 addEventListener('resize', resize);
 weather.mode = (localStorage.getItem('juragan-cuaca') as WeatherMode | null) ?? 'otomatis';
 ambient.on = localStorage.getItem('juragan-suara') !== 'mati';
+crowd.busy = (localStorage.getItem('juragan-ramai') as Busy | null) ?? 'jam ramai';
 setQuality((localStorage.getItem('juragan-grafis') as Choice | null) ?? 'otomatis');
 
 function draw() {
@@ -480,6 +499,7 @@ function step(dt: number, real = dt) {
   // Truk material dan kendaraan penyewa bergantian memakai jalur satu arah.
   sites.hold = commute.trips.some((t) => t.stage === 'kendara'); commute.hold = sites.queued || sites.truck.mode !== 'jauh';
   const tenants = title ? [] : state.doors.filter((d) => d.lease && d.loc === 'melati').map((d) => ({ id: d.id, name: d.lease!.tenant.name, female: isWoman(d.lease!.tenant), type: d.lease!.tenant.type, home: sim.isHome(state, d) }));
+  commute.busy = life.busy;
   if (commute.update(dt, tenants, hour, player.pos, [...visitors.bodies.map((b) => b.pos), ...sites.men, ...crowd.walking], !title && !fast)) shade = true;
   crowd.traffic = commute.traffic;
   if (lot.update(dt, [...commute.moving, player.pos, ...visitors.bodies.map((b) => b.pos), ...sites.men, sites.truck.pos, ...crowd.walking])) shade = true;
@@ -496,13 +516,21 @@ function step(dt: number, real = dt) {
   const at = ui.panel?.kind === 'visit' ? ui.panel.visit.doorId : ui.panel?.kind === 'door' && ui.panel.at ? ui.panel.id : 0, spot = at ? doorSpots.find((d) => d.id === at) : undefined;
   player.reach = spot && !spot.y ? doorHand.set(...doorPoint(spot)) : null;
   if (!title) mood.update(state, player.figure, dt);
+  // Calon penyewa juga lewat samping gerobak.
+  for (const b of visitors.bodies) crowd.shove(b.pos);
   player.movers = [...crowd.solids(player.pos), ...commute.solids(player.pos), ...[...visitors.bodies.map((b) => b.pos), ...sites.men.filter((m) => m.y < 1)].map((p) => person(p.x, p.z))];
   player.update(dt, !ui.panel && !fast);
-  crowd.update(dt, hour, player.pos, height, weather.rain, water, cam, LEVELS[level].far);
+  crowd.residents = commute.inside; crowd.talking = ui.panel?.kind === 'bakso' ? ui.panel.order.seller : -1;
+  crowd.update(dt, hour, player.pos, height, weather.rain, water, cam, LEVELS[level].far, title ? 1 : state.day);
+  inspector?.update(cam, crowd.people);
   if (weather.rain > 0.02) shelter.move([...crowd.covers(cam.position), ...commute.covers(cam.position)], cam.position);
-  const night = crowd.watch(hour), lead = night.patrol[1] as { x: number; z: number; rot: number } | undefined;
-  if (lead) torch.set(lead.x + Math.sin(lead.rot) * 1.9, 0.75, lead.z + Math.cos(lead.rot) * 1.9, 1.5); else torch.w = 0;
-  if (!title && !fast && !ui.panel) ronda.update(dt, night.post, night.patrol, ambient, crowd.greet, state.owner);
+  const night = crowd.watch();
+  // Senter menyala saat gelap. Cahayanya keluar dari kaca senter dan ikut ayunan tangan.
+  const on = dark > 0.25 && crowd.beam(beamAt, beamWay);
+  U.uTorch.value.set(beamAt.x, beamAt.y, beamAt.z, on ? 5 : 0); U.uTorchWay.value.copy(beamWay); beam.show(on, beamAt, beamWay, cam.position); torch.set(beamAt.x, beamAt.y, beamAt.z, on ? 0.22 : 0);
+  life.speaker = ronda.speaker;
+  for (const k of life.knocks) for (const t of k.times) ambient.kentong(k.x, k.z, t);
+  if (!title && !fast && !ui.panel) ronda.update(dt, night.post, night.patrol, ambient, crowd.greet, state.owner, () => life.strike());
   doors.update(state, dark);
   const chat = chatId();
   if (title || fast) { visitors.clear(); dialog.update(null, 0, ambient); }
@@ -569,7 +597,7 @@ function siteLabel(now: number) {
 }
 
 const saved = await load('utama').catch(() => null);
-if (saved) state = saved;
+if (saved) { state = saved; life.restore(state.life); }
 weather.settle(1, 17.35);
 ui.open({ kind: 'title', hasSave: !!saved });
 // Shader dan bayangan disiapkan di balik layar pembuka, supaya menu langsung lancar saat terlihat.
@@ -590,4 +618,4 @@ renderer.setAnimationLoop(frame);
 reveal();
 
 // Pegangan untuk menguji di browser saat pengembangan, tidak ikut ke versi rilis.
-if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, commute, flag, doors, doorSpots, ambient, plants, sky, set time(v: number) { time = v; }, plotAt, scene, cam, prepass, governor } });
+if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, life, inspector, commute, flag, doors, doorSpots, ambient, plants, sky, set time(v: number) { time = v; }, plotAt, scene, cam, prepass, governor } });

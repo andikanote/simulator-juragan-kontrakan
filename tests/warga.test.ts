@@ -6,7 +6,7 @@ import { fillRooms, isHome, newGame } from '../src/sim/sim';
 import { doorWay, legs, rideOf, slotAt, type Ride } from '../src/world/commute';
 import { Greetings, lines, salam, type Talker } from '../src/world/greet';
 import { BEDS, BIKES, CARS, IN_X, OUT_X, PLOTS, POS, height, spotsOn } from '../src/world/layout';
-import { CHATS, stroll } from '../src/world/crowd';
+import { CHATS, rush, stroll } from '../src/world/crowd';
 import { BLOCKS, hits } from '../src/world/nav';
 import type { Ambient } from '../src/world/audio';
 import { Ronda, TALKS, clipOf, voiced } from '../src/world/ronda';
@@ -92,22 +92,22 @@ describe('suara ronda', () => {
     return said;
   };
   it('rekaman dan angka lamanya cocok, dan pembicaranya memang ada di tempat itu', () => {
-    for (const [tempat, siapa] of [['pos', ['dimas', 'udin', 'rini', 'tomo']], ['keliling', ['jali', 'ipul']]] as const) for (const t of TALKS[tempat]) t.lines.forEach((l, i) => {
+    for (const [tempat, siapa] of [['pos', ['dina', 'udin', 'rini', 'tomo']], ['keliling', ['jali', 'ipul']]] as const) for (const t of TALKS[tempat]) t.lines.forEach((l, i) => {
       expect(existsSync(`public/suara/${clipOf(t, i)}.mp3`), clipOf(t, i)).toBe(!!l.sec); expect(siapa).toContain(l.who); if (l.sec) expect(l.sec).toBeGreaterThan(0.4); expect(!!t.nama && !l.sec).toBe(false);
     });
   });
   const isi = (list: typeof TALKS.pos, owner = 'Andika') => list.filter((t) => voiced(t, owner)).flatMap((t) => t.lines.map((l, i) => ({ name: clipOf(t, i), sec: l.sec!, i })));
   it('semua obrolan yang sudah direkam kebagian giliran, urut, dan tidak saling menimpa', () => {
-    const said = dengar(1200, orang('dimas', 'udin', 'rini', 'tomo'), []), all = isi(TALKS.pos);
+    const said = dengar(1200, orang('dina', 'udin', 'rini', 'tomo'), []), all = isi(TALKS.pos);
     expect(new Set(said.map((s) => s.name)).size).toBe(all.length);
     said.forEach((s, k) => { const l = all.find((x) => x.name === s.name)!, next = said[k + 1]; if (l.i) expect(said[k - 1].name).toBe(s.name.replace(/\d+$/, String(l.i))); if (next) expect(next.at - s.at).toBeGreaterThanOrEqual(l.sec); });
   });
   it('lewat jam satu hanya obrolan dua orang yang masih jaga', () => {
-    const berdua = isi(TALKS.pos.filter((t) => t.lines.every((l) => l.who === 'dimas' || l.who === 'udin'))).map((l) => l.name);
-    expect([...new Set(dengar(900, orang('dimas', 'udin'), []).map((s) => s.name))].sort()).toEqual([...berdua].sort()); expect(dengar(60, orang('dimas'), orang('jali'))).toEqual([]);
+    const berdua = isi(TALKS.pos.filter((t) => t.lines.every((l) => l.who === 'dina' || l.who === 'udin'))).map((l) => l.name);
+    expect([...new Set(dengar(900, orang('dina', 'udin'), []).map((s) => s.name))].sort()).toEqual([...berdua].sort()); expect(dengar(60, orang('dina'), orang('jali'))).toEqual([]);
   });
   it('rekaman yang menyebut Pak Andika hanya terdengar kalau pemiliknya Andika', () => {
-    const post = orang('dimas', 'udin', 'rini', 'tomo'), ada = (owner: string) => dengar(600, post, [], owner).some((s) => s.name.startsWith('ronda/mampir'));
+    const post = orang('dina', 'udin', 'rini', 'tomo'), ada = (owner: string) => dengar(600, post, [], owner).some((s) => s.name.startsWith('ronda/mampir'));
     expect(ada('Andika')).toBe(true); expect(ada('Bu Rina')).toBe(false); expect(dengar(60, post, [], 'Bu Rina').length).toBeGreaterThan(0);
   });
   it('kalimat diurai jadi bunyi berurutan sepanjang wajarnya orang bicara', () => {
@@ -128,5 +128,13 @@ describe('warga yang ngobrol', () => {
       for (const b of BLOCKS) expect(b.x0 < spot.x && b.x1 > spot.x && b.z0 < spot.z && b.z1 > spot.z, name).toBe(false);
       for (let i = 1; i < way.length; i++) for (const b of BLOCKS) expect(hits(way[i - 1], way[i], b, 0), `${name} ruas ${i}`).toBe(false);
     }
+  });
+});
+
+describe('keramaian jalan', () => {
+  it('padat hanya di jam ramai, dan pilihan pemain menggantinya', () => {
+    for (const h of [8.5, 16, 17.9]) expect(rush(h)).toBe(1);
+    for (const h of [2, 7, 10, 13, 15, 19, 22]) expect(rush(h), `jam ${h}`).toBeLessThan(0.2);
+    expect(rush(9.25)).toBeCloseTo(0.5); expect(rush(17, 'sepi')).toBeLessThan(0.2); expect(rush(13, 'ramai')).toBe(1); expect(rush(23, 'ramai')).toBeLessThan(0.2);
   });
 });

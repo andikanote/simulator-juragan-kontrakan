@@ -52,6 +52,10 @@ export class Commute {
   /** Sedang ada truk material, jadi tidak ada yang berangkat dulu. */
   hold = false;
   trips: Trip[] = [];
+  /** Penyewa yang sedang di halaman, jadi tidak berangkat atau duduk di teras dulu. */
+  busy = new Set<number>();
+  /** Penyewa yang sedang ada di dalam kamarnya. */
+  get inside(): Resident[] { return [...this.people.values()].filter((r) => r.home && !this.away.get(r.id) && !this.errand.has(r.id) && !this.porch.includes(r.id) && !this.trips.some((t) => t.id === r.id)); }
   /** Orang yang sedang duduk santai di teras: pintu tiap tempat, 0 kalau kosong. */
   readonly porch = [0, 0, 0, 0];
   private people = new Map<number, Resident>(); private away = new Map<number, boolean>(); private errand = new Map<number, number>(); private late = new Map<number, number>();
@@ -140,11 +144,11 @@ export class Commute {
     // Keluar sebentar beli makan atau ke warung, supaya kompleksnya hidup sepanjang hari.
     if (this.nextErrand < this.time && hour >= 7 && hour < 21.5) {
       this.nextErrand = this.time + 14 + Math.random() * 16;
-      const idle = list.filter((r) => r.home && !this.away.get(r.id) && !this.errand.has(r.id) && !this.trips.some((t) => t.id === r.id) && !this.porch.includes(r.id));
+      const idle = list.filter((r) => r.home && !this.away.get(r.id) && !this.busy.has(r.id) && !this.errand.has(r.id) && !this.trips.some((t) => t.id === r.id) && !this.porch.includes(r.id));
       if (idle.length && this.errand.size < 3) this.errand.set(idle[Math.floor(Math.random() * idle.length)].id, Infinity);
     }
     for (const r of list) {
-      if (this.trips.some((t) => t.id === r.id)) continue;
+      if (this.busy.has(r.id) || this.trips.some((t) => t.id === r.id)) continue;
       const until = this.errand.get(r.id), out = this.away.get(r.id)!;
       if (until !== undefined && out && until === Infinity) this.errand.set(r.id, this.time + 12 + Math.random() * 25);
       if (until !== undefined && this.time > until) this.errand.delete(r.id);
@@ -276,7 +280,7 @@ export class Commute {
     this.porchCheck = 1.5;
     const i = this.porch.indexOf(0);
     if (i < 0) return;
-    const free = list.filter((r) => r.home && !this.away.get(r.id) && !this.porch.includes(r.id) && !this.errand.has(r.id) && !this.trips.some((t) => t.id === r.id));
+    const free = list.filter((r) => r.home && !this.away.get(r.id) && !this.busy.has(r.id) && !this.porch.includes(r.id) && !this.errand.has(r.id) && !this.trips.some((t) => t.id === r.id));
     const spots = free.flatMap((r) => { const s = doorSpots.find((d) => d.id === r.id && !d.y); return s && Math.hypot(s.fx - player.x, s.fz - player.z) > 13 ? [{ r, s }] : []; });
     if (!spots.length) return;
     const { r, s } = spots[Math.floor(hash(`${Math.floor(hour * 2)}`, i + 11) * spots.length)];
