@@ -33,9 +33,12 @@ import { Sites } from './world/sites';
 import { VIEWS as CHAR_VIEWS } from './world/inspect';
 import { OwnerMood } from './world/mood';
 import { reveal, step as tahap } from './loading';
+import { loadCarts } from './world/cart';
 import { loadJuned } from './world/juned';
+import { loadMosque } from './world/mosque';
 import { Visitors, lookOf, portrait, type Label } from './world/visitors';
 
+const mosque = loadMosque();
 await tahap(0.12, 'Menyiapkan huruf');
 await document.fonts.load('700 40px "Baloo 2 Variable"').catch(() => []);
 
@@ -55,7 +58,7 @@ const cam = new THREE.PerspectiveCamera(55, 1, 0.12, 300);
 const sky = new Sky(scene);
 
 await tahap(0.2, 'Membangun kampung');
-const kampung = buildKampung(scene);
+const kampung = buildKampung(scene, await mosque);
 await tahap(0.4, 'Menanam pohon');
 const plants = new Vegetation(scene, kampung.busy);
 kampung.colliders.push(...plants.solids);
@@ -65,7 +68,9 @@ let clearedCount = -1;
 const doors = new DoorViews(scene, kampung.colliders);
 await tahap(0.5, 'Memanggil warga');
 const crowd = new Crowd(scene, (p) => pushOut(p, kampung.colliders, 0.15), (p) => pushOut(p, kampung.colliders, 0.22));
-const player = new Player(await loadJuned(), scene, canvas, kampung.colliders, height);
+const [juned, carts] = await Promise.all([loadJuned(), loadCarts()]);
+crowd.useCarts(scene, carts);
+const player = new Player(juned, scene, canvas, kampung.colliders, height);
 await tahap(0.62, 'Menyiapkan cuaca');
 const weather = new Weather(scene);
 const mirror = new PlanarReflection(-0.03), probe = new Probe();
@@ -110,7 +115,7 @@ const chatLamp = new THREE.Vector4(0, 2.5, 0, 0);
 /** Shader hanya menghitung lampu menyala yang terdekat, jadi siang hari tidak ada biayanya. */
 function pickLamps() {
   const d = (l: THREE.Vector4) => (l.x - cam.position.x) ** 2 + (l.z - cam.position.z) ** 2;
-  const lit = [...kampung.lamps, ...doors.lamps, chatLamp, torch].filter((l) => l.w > 0.01).sort((a, b) => d(a) - d(b)).slice(0, MAX_LAMPS);
+  const lit = [...kampung.lamps, ...doors.lamps, ...crowd.lamps, chatLamp, torch].filter((l) => l.w > 0.01).sort((a, b) => d(a) - d(b)).slice(0, MAX_LAMPS);
   U.uLamps.value.forEach((u, i) => { if (lit[i]) u.copy(lit[i]); else u.w = 0; });
   U.uLampCount.value = lit.length;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Builder, bike, sign, signTexture, type SignOpts } from './build';
 import { flagPole } from './flag';
 import { layerMaterials, type Layer } from './materials';
+import { MOSQUE } from './mosque';
 import { BACK_Z, BEDS, BIKES, CARS, DRAIN, GORENGAN_X, IN_X, ISLAND, LANE, LOT, OUT_X, PLANTERS, PLOTS, POS, ROW, WARUNG_X, ZEBRA_X, doorSpots, drainCovered } from './layout';
 
 const WALL = '#eee4d0', CAP = '#d2c8b4';
@@ -11,7 +12,8 @@ const ROWS = doorSpots.map((d) => ({ z: d.fz, w: d.w }));
 export interface Kampung { colliders: Builder['colliders']; ground: THREE.Object3D[]; lamps: THREE.Vector4[]; plots: number[][]; /** Daerah yang beratap, supaya hujan tidak memercik di bawahnya. */ roofs: { x0: number; x1: number; z0: number; z1: number }[]; /** Apakah ada rumah di titik ini. */ busy: (x: number, z: number) => boolean; /** Ganti nama di papan rumah juragan. */ nameHome: (name: string) => void; mats: Record<Layer, THREE.Material> }
 
 /** Semua yang diam di Kampung Melati. */
-export function buildKampung(scene: THREE.Scene): Kampung {
+/** `mosque` model musala yang sudah dimuat, atau null untuk memakai bentuk lama. */
+export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null = null): Kampung {
   const b = new Builder(true);
   const homes: [number, number, number, number][] = [];
   const lamps: THREE.Vector4[] = [];
@@ -182,7 +184,17 @@ export function buildKampung(scene: THREE.Scene): Kampung {
       if (Math.abs(x) < 46 && ![1, 2, 3, -3, -4].includes(i)) { b.use('metal'); for (let k = 0; k <= 16; k++) b.box(x - 1.1 + k * 0.28, 0.12, 36.98, 0.025, 1.25, 0.025, ['#3f5a4c', '#4a4d52', '#6d4a34'][n % 3]); for (const y of [0.2, 1.3]) b.box(x + 1.1, y, 36.98, 4.5, 0.04, 0.03, ['#3f5a4c', '#4a4d52', '#6d4a34'][n % 3]); } b.use('wood').box(x - 2.6, 0, 37.26, 1.1, 2.1, 0.06, '#6a432a'); }
     if (Math.abs(x) > 44) { house(x, 16.2, 7.4, 7, 3 + (Math.abs(i) % 3)); b.use('wood').box(x, 0, 19.74, 1.1, 2.1, 0.06, '#6a432a'); }
   }
-  musala(b, put, bulb);
+  if (mosque) {
+    scene.add(mosque);
+    const { x, z } = MOSQUE;
+    // Pelat penyeberangan selokan di depan tangga, papan nama di atas serambi, dan lampunya.
+    b.use('concrete').box(x, 0, 36.62, 2.6, 0.08, 0.62, '#948e84').use('plain');
+    // Panel bawah pintu: di tekstur modelnya bagian ini gelap.
+    b.use('wood'); for (const s of [-1, 1]) b.box(x + s * 0.355, 0.42, z - 3.34, 0.67, 0.58, 0.03, '#7a4a2c');
+    b.use('plain');
+    put(['Musala Al-Ikhlas', 'Kampung Melati'], { w: 3.4, h: 0.72, bg: '#2f6248', border: '#d8c27a' }, x, 3.42, z - 4.62, Math.PI);
+    bulb(x, 2.55, z - 4.05, 2.4);
+  } else musala(b, put, bulb);
   homes.push([-17.2, 41, 5, 5], [-7.5, 40.5, 6, 5]);
   // Kampung padat sampai ke kaki gedung
   for (let r = 0; r < 6; r++) for (let i = -13; i <= 13; i++) house(i * 7.7 + (r % 2) * 3, -51.6 - r * 8, 6.6, 6.6, 2.8 + ((i * i + r * 3) % 5) * 0.75);

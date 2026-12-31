@@ -5,6 +5,7 @@ import { GORENGAN_X, POS, STREET, WARUNG_X, ZEBRA_X } from './layout';
 import type { Watcher } from './ronda';
 import { Greetings, type Talker } from './greet';
 import { Cats, People, type Act, type Body, type Person, type Prop } from './people';
+import type { Cart } from './cart';
 import type { Splash } from './splash';
 import { LAMP_2700K, U, enhance } from './materials';
 
@@ -107,7 +108,7 @@ export class Crowd {
     const out: Collider[] = [], near = (x: number, z: number, r: number) => Math.abs(x - at.x) < r && Math.abs(z - at.z) < r;
     for (const w of [...this.walkers, ...this.home, ...this.porch]) if (w?.shown && (w.lift ?? 0) < 1 && near(w.me.x, w.me.z, 4)) {
       out.push(person(w.me.x, w.me.z));
-      if (w.cart !== undefined) { const c = this.carts[w.cart], s = Math.abs(Math.sin(c.rotation.y)), k = Math.abs(Math.cos(c.rotation.y)); out.push(guard(c.position.x, c.position.z, 0.9 * k + 1.5 * s, 0.9 * s + 1.5 * k, 2)); }
+      if (w.cart !== undefined) { const c = this.carts[w.cart], s = Math.abs(Math.sin(c.rotation.y)), k = Math.abs(Math.cos(c.rotation.y)); out.push(guard(c.position.x, c.position.z, 0.95 * k + 1.9 * s, 0.95 * s + 1.9 * k, 2)); }
     }
     for (const v of this.vehicles) if (v.active && near(v.x, v.z, 6)) out.push(guard(v.x, v.z, v.kind === 2 ? 1.9 : 3.9, v.kind === 2 ? 0.5 : 1.7, 1.6));
     if (this.ball.visible && near(this.ball.position.x, this.ball.position.z, 3)) out.push(guard(this.ball.position.x, this.ball.position.z, 0.14, 0.14, 0.3));
@@ -120,9 +121,16 @@ export class Crowd {
   private far: Far[] = [];
   private vehicles: Vehicle[] = [];
   readonly people; private cats; private riders: Person[] = []; private home: Walker[] = [];
-  private lights; private carts: THREE.Object3D[] = []; private ball; private kinds;
+  private lights; private carts: THREE.Object3D[] = []; private models: (Cart | null)[] = []; private ball; private kinds;
   private o = new THREE.Object3D();
   private first = true;
+  /** Ganti gerobak bentuk lama dengan model yang sudah dimuat. */
+  useCarts(scene: THREE.Scene, models: (Cart | null)[]) {
+    this.models = models;
+    models.forEach((m, i) => { if (!m) return; scene.remove(this.carts[i]); this.carts[i] = m.root; scene.add(m.root); });
+  }
+  /** Lampu gerobak yang menyala saat gelap. */
+  get lamps() { return this.models.flatMap((m) => (m ? [m.lamp] : [])); }
   private zero = new THREE.Matrix4().makeScale(0, 0, 0);
 
   /** `free` mengeluarkan kucing dari benda padat, `push` untuk orang. */
@@ -248,12 +256,12 @@ export class Crowd {
         if (want && !w.shown && w.loop === 'ring' && i >= NEAR) { let far = 0; w.path.forEach(([x, z], k) => { if (Math.hypot(x - player.x, z - player.z) > Math.hypot(w.path[far][0] - player.x, w.path[far][1] - player.z)) far = k; }); w.seg = far; [w.x, w.z] = [w.path[far][0], w.path[far][1]]; }
         if (want !== w.shown && (Math.hypot(w.x - player.x, w.z - player.z) > 15 || this.first)) w.shown = want;
       }
-      if (w.cart !== undefined) this.carts[w.cart].visible = w.shown;
+      if (w.cart !== undefined) { this.carts[w.cart].visible = w.shown; if (!w.shown) this.models[w.cart]?.update(dt, 0, false, false, 0); }
       if (!w.shown) return;
       const still = w.loop === 'stand' || w.loop === 'sit';
       const covered = rain > 0.2 && i % 5 < 3 && !still && !w.cart && w.act !== 'dorong' && w.act !== 'lari', hurry = rain > 0.25 && !covered && !still && w.act === 'jalan' ? 1.8 : 1;
       // Penjual gerobak berhenti kalau ada orang tepat di depan gerobaknya.
-      const held = w.act === 'dorong' && Math.hypot(w.x + w.ox + Math.sin(me.rot) * 1.7 - player.x, w.z + w.oz + Math.cos(me.rot) * 1.7 - player.z) < 1.35;
+      const held = w.act === 'dorong' && Math.hypot(w.x + w.ox + Math.sin(me.rot) * 2 - player.x, w.z + w.oz + Math.cos(me.rot) * 2 - player.z) < 1.5;
       // Kendaraan yang sedang lewat tepat di depan ditunggu dulu.
       const pass = !still && !w.lift && this.traffic.length ? this.inCar(w.x + w.ox + Math.sin(w.rot) * 0.9, w.z + w.oz + Math.cos(w.rot) * 0.9, 0.35) : undefined;
       if (w.wait > 0) w.wait -= dt; else if (held || (pass && pass.v > 0.4 && !this.inCar(w.x + w.ox, w.z + w.oz, 0.3))) w.wait = 0.3; else this.moveWalker(w, dt * hurry);
@@ -279,7 +287,8 @@ export class Crowd {
       me.act = act;
       if (moving && Math.floor(me.phase * 2) !== before) { const side = before % 2 ? 1 : -1, s = Math.sin(me.rot), cs = Math.cos(me.rot); water.foot(x + s * 0.3 + cs * 0.1 * side, height(z, x), z + cs * 0.3 - s * 0.1 * side, s, cs, (act === 'lari' ? 1.5 : 0.9) * me.scale); }
       const face = w.greet ? this.facing.get(w) ?? w.rot : w.rot;
-      me.rot += Math.atan2(Math.sin(face - me.rot), Math.cos(face - me.rot)) * Math.min(1, dt * 7);
+      // Gerobak berat, jadi beloknya pelan.
+      me.rot += Math.atan2(Math.sin(face - me.rot), Math.cos(face - me.rot)) * Math.min(1, dt * (w.cart === undefined ? 7 : 2));
       if (this.first) me.rot = w.rot;
       me.x = x; me.z = z;
       const ground = w.seat !== undefined ? w.seat - 0.45 * me.scale + height(z, x) : w.lift ?? height(z, x);
@@ -288,9 +297,10 @@ export class Crowd {
       const own = me.prop; if (covered) me.prop = 'payung';
       draw.push(covered ? { ...me } : me); me.prop = own;
       if (w.cart !== undefined) {
-        const g = this.carts[w.cart];
-        g.position.set(x + Math.sin(me.rot) * 1.4, height(z, x), z + Math.cos(me.rot) * 1.4);
+        const g = this.carts[w.cart], model = this.models[w.cart], ahead = model?.ahead ?? 1.4, from = [g.position.x, g.position.z];
+        g.position.set(x + Math.sin(me.rot) * ahead, height(z, x), z + Math.cos(me.rot) * ahead);
         g.rotation.y = me.rot;
+        model?.update(dt, Math.min(0.2, Math.hypot(g.position.x - from[0], g.position.z - from[1])), act === 'dorong', Math.hypot(g.position.x - eye.x, g.position.y - eye.y, g.position.z - eye.z) < (detail ? 14 : 8), U.uNight.value);
       }
     });
     this.first = false;

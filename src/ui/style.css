@@ -101,7 +101,7 @@ body:has(.frozen) canvas#scene { filter: blur(6px) saturate(.75); transform: sca
 .panel h3 { font: 700 18px/1.25 var(--display); margin: 26px 0 8px; }
 .panel p { margin: 6px 0; max-width: 60ch; }
 .panel .close { position: absolute; top: 24px; right: 26px; }
-.soft { color: var(--soft); }
+.soft { color: var(--soft); } .soft a { color: inherit; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
 .seg { display: inline-flex; flex-wrap: wrap; background: var(--field); border-radius: 999px; padding: 4px; }
 .seg button { background: none; padding: 8px 16px; }

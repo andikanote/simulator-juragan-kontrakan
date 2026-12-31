@@ -329,7 +329,8 @@ export class UI {
           </tbody></table>
         </div></div>
         <h3>Yang menghentikan percepatan</h3>${stops(s)}
-        <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>`; }
+        <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>
+        <p class="soft">Model 3D gerobak bakso dan musala karya PandhuWibowo, lisensi <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, diringankan dan diubah untuk permainan ini.</p>`; }
       case 'broke': return `<h2>Kas masih minus</h2><p>Sudah dua bulan sejak pinjaman koperasi dan kas masih ${rupiah(s.cash)}. Jual fasilitas untuk menutupnya, atau ulangi dari akhir bulan terakhir yang aman.</p>
         <table><tbody>${s.doors.flatMap((d) => d.facilities.map((f) => `<tr><td>${d.name}</td><td>${facilities[f].name}</td><td class="num"><button data-do="sell" data-v="${d.id}:${f}">Jual ${rupiah(facilities[f].cost * economy.resaleFactor)}</button></td></tr>`)).join('')}</tbody></table>
         <div class="row"><button class="main" data-do="restore">Ulang dari bulan aman</button></div>`;
@@ -591,7 +592,7 @@ function leaseFacts(s: GameState, d: Door) {
   const facts: [string, string, string][] = [
     ['Sisa sewa', ar ? 'Habis' : `${i.left} hari`, ar ? `lewat ${sim.daysLate(s, l)} hari` : `sampai ${sim.dateText(l.endDay)}`],
     l.renewal ? ['Tunggu jawaban', inDays(i.next.in), sim.dateText(i.next.day)] : ar && !ar.plan ? ['Harus bayar', 'Sekarang', `sejak ${sim.dateText(ar.startDay)}`] : [ar ? 'Cicilan berikutnya' : 'Bayar berikutnya', inDays(i.next.in), sim.dateText(i.next.day)],
-    [{ sewa: 'Perkiraan tagihan', perpanjang: 'Siap dibayar', cicilan: 'Besar cicilan', tunggakan: 'Utang' }[i.next.kind], rupiah(i.next.amount), i.next.kind === 'sewa' ? 'per bulan, ikut harga pasang' : i.next.kind === 'cicilan' ? `sisa utang ${rupiah(ar!.debt)}` : i.next.kind === 'perpanjang' ? `untuk ${l.renewal!.tenor} bulan` : `naik lagi ${sim.dateText(ar!.startDay + ar!.monthsBilled * economy.daysPerMonth)}`],
+    [{ sewa: 'Perkiraan tagihan', perpanjang: 'Siap dibayar', cicilan: 'Besar cicilan', tunggakan: 'Utang' }[i.next.kind], rupiah(i.next.amount), i.next.kind === 'sewa' ? 'per bulan, ikut harga pasang' : i.next.kind === 'cicilan' ? `sisa utang ${rupiah(ar!.debt)}` : i.next.kind === 'perpanjang' ? `untuk ${l.renewal!.tenor} bulan` : `naik lagi ${sim.dateText(sim.addMonths(ar!.startDay, ar!.monthsBilled))}`],
     ['Sewa sekarang', `${rupiah(l.monthly)}`, 'per bulan'],
     ['Sudah dibayar', rupiah(i.paid), `${l.tenor} bulan, mulai ${sim.dateText(l.startDay)}`],
     ['Penyewa', home ? 'Ada di kamar' : 'Sedang keluar', l.furnished ? 'memakai perabot kontrakan' : 'membawa perabot sendiri'],

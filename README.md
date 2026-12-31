@@ -113,6 +113,8 @@ npm run dev
 
 Buka http://localhost:5173. Permainan tersimpan otomatis di browser.
 
+Setiap permainan baru mulai tanggal 1 Januari dan mengikuti kalender biasa: Januari 31 hari, Februari 28 hari, dan seterusnya. Biaya rutin ditagih tiap awal bulan baru, dan sewa berakhir di tanggal yang sama di bulan berikutnya.
+
 Kecepatan waktu dipilih di Settings atau dengan tombol `X`: x1 (satu hari 10 menit), x2 (5 menit), atau x4 (2,5 menit). Angkanya di `clockSpeed` pada `src/data/economy.json`. Jam berhenti selama ada panel yang terbuka. Tombol Tunggu melompat ke calon berikutnya, sore, atau pagi, dan dari rumah juragan hari bisa dipercepat. Kecepatan waktu, grafis, cuaca, kamera, dan suara lingkungan diatur di Settings.
 
 | Grafis | Yang aktif |
@@ -173,7 +175,7 @@ src/
   ui/      HUD, toko, wawancara, peta, dan buku sewa
   save.ts  Simpanan di browser
 tests/     Tes aturan permainan
-scripts/   Ekspor karakter dan penyusun data peta
+scripts/   Ekspor karakter, peringan model gerobak dan musala, dan penyusun data peta
 models/    Karakter dalam format GLB
 docs/      Gambar untuk README ini
 ```
@@ -212,6 +214,26 @@ blender -b --factory-startup -P scripts/rig-juned.py -- patung.glb public/pak-ju
 
 Letak sendi, mata, dan mulut ditulis khusus untuk model ini, jadi perlu diukur ulang kalau patungnya diganti. Halaman `/karakter.html` dan `models/pak-juned.glb` masih memakai bentuk lama.
 
+### Model gerobak bakso
+
+Dua gerobak keliling memakai satu berkas, `public/gerobak.glb` (sekitar 2 MB). Isinya dua tingkat kerapatan: sekitar 37.000 segitiga untuk dilihat dari dekat, dan versi ringan untuk dari jauh. `src/world/cart.ts` memuatnya sekali lalu membuat dua gerobak: gerobak kayu seperti aslinya, dan gerobak Bakso Malang yang dicat toska dengan atap terpal melengkung, spatbor merah, dan kursi plastik. Bagian tambahan itu dibuat dari kode, jadi ukuran berkasnya tidak bertambah. Kalau berkasnya gagal dimuat, game memakai gerobak bentuk lama.
+
+Model aslinya sekitar 235.000 segitiga dengan tekstur 4K. Untuk meringankannya lagi, kecilkan dulu teksturnya menjadi `color.webp`, `normal.webp`, `orm.webp`, dan `clear.webp` di satu folder, lalu jalankan:
+
+```bash
+node scripts/gerobak.mjs gerobak-asli.glb folder-tekstur public/gerobak.glb
+```
+
+### Model musala
+
+Musala di seberang jalan memakai `public/musala.glb`, sekitar 0,5 MB dan 7.700 segitiga. Model aslinya 50 MB dan 62.000 segitiga. `src/world/mosque.ts` memuatnya dan menyalakan jendelanya saat malam. Papan nama, lampu serambi, dan panel bawah pintunya dibuat di `src/world/kampung.ts`. Kalau berkasnya gagal dimuat, game memakai musala bentuk lama.
+
+Untuk meringankannya lagi, kecilkan dulu teksturnya sesuai daftar nama di awal `scripts/musala.mjs`, lalu jalankan:
+
+```bash
+node scripts/musala.mjs small_mosque_hero_4k.glb folder-tekstur public/musala.glb
+```
+
 ### Layar pembuka
 
 Selama dunia 3D disiapkan, `index.html` menampilkan gambar sampul `public/loading.jpg` dengan garis kemajuan di bawahnya. `src/boot.ts` menunggu gambarnya siap, lalu memuat permainan, dan `src/loading.ts` mengatur garis kemajuan serta peralihan ke menu. Judul permainan sudah menyatu di gambar.
@@ -240,6 +262,10 @@ Versi 0.1.0, masih prototipe.
 - [ ] Uang jaminan dan melacak penyewa yang kabur
 - [x] Suara lingkungan
 - [ ] Musik
+
+## Kredit model 3D
+
+Gerobak bakso dan musala karya PandhuWibowo, lisensi [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bentuk dan teksturnya diringankan, dan salah satu gerobaknya dicat ulang serta diberi atap dan papan nama baru untuk permainan ini. Kredit di menu Settings wajib tetap tampil.
 
 ## Data peta
 

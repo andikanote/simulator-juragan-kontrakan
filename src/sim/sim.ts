@@ -13,7 +13,9 @@ import type {
   Applicant, Approach, DesignId, Door, DoorStatus, EventKind, FacilityId, GameEvent, GameState, Lease, Ledger, LocationId, Tenant, TenantType,
 } from './types';
 
-const MONTH = economy.daysPerMonth;
+/** Kalender: tiap game baru mulai 1 Januari. Februari selalu 28 hari, tidak ada tahun kabisat. */
+const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], YEAR = 365;
 export { rupiah };
 const emptyLedger = (): Ledger => ({ rent: 0, upkeep: 0, repairs: 0, facilities: 0, property: 0, other: 0 });
 
@@ -43,10 +45,21 @@ export const getDoor = (s: GameState, id: number): Door => {
   if (!door) throw new Error(`Pintu ${id} tidak ada`);
   return door;
 };
-export const monthOf = (day: number) => Math.floor((day - 1) / MONTH) + 1;
-export const dayOfMonth = (day: number) => ((day - 1) % MONTH) + 1;
+/** `day` hari ke berapa sejak mulai main. Bulannya dihitung terus: Januari tahun kedua adalah bulan 13. */
+function calendar(day: number) {
+  const year = Math.floor((day - 1) / YEAR); let date = day - year * YEAR, m = 0;
+  while (date > LENGTHS[m]) date -= LENGTHS[m++];
+  return { year, m, date };
+}
+export const monthOf = (day: number) => { const c = calendar(day); return c.year * 12 + c.m + 1; };
+export const dayOfMonth = (day: number) => calendar(day).date;
+/** Tanggal yang sama beberapa bulan kemudian. Dari tanggal 31 ke bulan yang lebih pendek, jatuhnya di hari terakhir bulan itu. */
+export function addMonths(day: number, months: number) {
+  const c = calendar(day), total = c.year * 12 + c.m + months, m = total % 12;
+  return Math.floor(total / 12) * YEAR + LENGTHS.slice(0, m).reduce((a, b) => a + b, 0) + Math.min(c.date, LENGTHS[m]);
+}
 export const isWeekend = (day: number) => day % 7 === 6 || day % 7 === 0;
-export const dateText = (day: number) => `Bulan ${monthOf(day)}, hari ${dayOfMonth(day)}`;
+export const dateText = (day: number) => { const c = calendar(day); return `${c.date} ${MONTHS[c.m]}${c.year ? ` thn ${c.year + 1}` : ''}`; };
 export const daysLate = (s: GameState, lease: Lease) => (lease.arrears ? s.day - lease.arrears.startDay + 1 : 0);
 export const excuseOf = (lease: Lease) => tenantData.excuses[lease.arrears?.excuse ?? 0];
 
@@ -190,7 +203,7 @@ export function acceptApplicant(s: GameState, applicantId: number): GameEvent | 
   if (!a.deal || a.refused || blocker(s, a)) return null;
   const { monthly, furnished } = a.deal;
   door.lease = {
-    tenant: a.tenant, monthly, furnished, tenor: a.tenor, startDay: s.day, endDay: s.day + a.tenor * MONTH, renewal: null, arrears: null,
+    tenant: a.tenant, monthly, furnished, tenor: a.tenor, startDay: s.day, endDay: addMonths(s.day, a.tenor), renewal: null, arrears: null,
   };
   door.lostToPrice = 0;
   const total = leaseTotal(monthly, a.tenor);
@@ -208,7 +221,7 @@ export function fillRooms(s: GameState): GameEvent | null {
     door.damage = null; door.dirty = false; door.lostToPrice = 0;
     const tenant = makeTenant(s, door), tenor = Math.max(...tenantData.types[tenant.type].tenors), monthly = askingPrice(door);
     tenant.honesty = Math.max(tenant.honesty, 75); tenant.finance = Math.max(tenant.finance, 75);
-    door.lease = { tenant, monthly, furnished: !tenant.own && door.facilities.some(isFurniture), tenor, startDay: s.day, endDay: s.day + tenor * MONTH, renewal: null, arrears: null };
+    door.lease = { tenant, monthly, furnished: !tenant.own && door.facilities.some(isFurniture), tenor, startDay: s.day, endDay: addMonths(s.day, tenor), renewal: null, arrears: null };
     paid += leaseTotal(monthly, tenor);
     closeDoor(s, door.id, 0);
   }
@@ -230,7 +243,7 @@ export function acceptRenewal(s: GameState, doorId: number): GameEvent | null {
   if (!lease?.renewal) return null;
   const { tenor, monthly } = lease.renewal;
   const total = leaseTotal(monthly, tenor);
-  Object.assign(lease, { tenor, monthly, startDay: lease.endDay, endDay: lease.endDay + tenor * MONTH, renewal: null });
+  Object.assign(lease, { tenor, monthly, startDay: lease.endDay, endDay: addMonths(lease.endDay, tenor), renewal: null });
   money(s, total, 'rent');
   return emit(s, 'bayar', `${lease.tenant.name} memperpanjang ${door.name} ${tenor} bulan dan membayar ${rupiah(total)}.`, door.id);
 }
@@ -253,7 +266,7 @@ function payDebt(s: GameState, door: Door, amount: number): GameEvent {
   money(s, paid, 'rent');
   if (ar.debt > 0) return emit(s, 'bayar', `${lease.tenant.name} mencicil ${rupiah(paid)}. Sisa utang ${rupiah(ar.debt)}.`, door.id);
   // Utang menutup bulan-bulan yang sudah ditempati, jadi masa sewa maju sebanyak itu.
-  Object.assign(lease, { tenor: 1, startDay: ar.startDay, endDay: ar.startDay + ar.monthsBilled * MONTH, arrears: null });
+  Object.assign(lease, { tenor: 1, startDay: ar.startDay, endDay: addMonths(ar.startDay, ar.monthsBilled), arrears: null });
   return emit(s, 'bayar', `${lease.tenant.name} melunasi tunggakan ${door.name}, ${rupiah(paid)} masuk kas.`, door.id);
 }
 
@@ -639,7 +652,7 @@ function tickArrears(s: GameState, door: Door, push: Push) {
   const t = lease.tenant;
   const late = daysLate(s, lease);
 
-  if (late > ar.monthsBilled * MONTH) {
+  if (s.day >= addMonths(ar.startDay, ar.monthsBilled)) {
     ar.monthsBilled++;
     ar.debt += lease.monthly;
     push('jatuh_tempo', `Tunggakan ${t.name} di ${door.name} masuk bulan ke-${ar.monthsBilled}: ${rupiah(ar.debt)}.`, door.id);

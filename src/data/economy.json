@@ -1,7 +1,6 @@
 {
   "startCash": 3000000,
   "startReputation": 30,
-  "daysPerMonth": 30,
   "ratePerM2": 35000,
   "priceMin": 0.8,
   "priceMax": 1.3,

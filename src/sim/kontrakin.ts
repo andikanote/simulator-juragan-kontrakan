@@ -9,10 +9,10 @@ import type { Applicant, Chat, Door, GameEvent, GameState } from './types';
 export const nowOf = (s: GameState) => s.day + s.hour / 24;
 /** Calon menunggu balasan selama satu hari dan mengingatkan sekali di tengahnya. */
 const PATIENCE = 1, NUDGE = 0.35;
-export const clock = (at: number) => { const m = Math.round((at % 1) * 1440); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}.${String(m % 60).padStart(2, '0')}`; };
+export const clock = (at: number) => { const m = Math.round((at % 1) * 1440); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 export const whenText = (s: GameState, at: number) => {
   const d = Math.floor(at) - s.day;
-  return `${d === 0 ? 'hari ini' : d === 1 ? 'besok' : sim.dateText(Math.floor(at)).toLowerCase()} jam ${clock(at)}`;
+  return `${d === 0 ? 'hari ini' : d === 1 ? 'besok' : sim.dateText(Math.floor(at))} jam ${clock(at)}`;
 };
 
 export const canAdvertise = (d: Door) => !d.lease && !d.dirty;

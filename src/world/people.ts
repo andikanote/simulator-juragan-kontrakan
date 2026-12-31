@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeo, paint } from './build';
 import { BONES, PAK_JUNED, makeCharacter, pack, personGeometry, plantFeet, reachHand, townClips, type Character, type Look } from './character';
+import { GRIP } from './cart';
 import { enhance } from './materials';
 
 // Warga kampung: tulang dan animasi yang sama dengan karakter utama, tapi posenya dibaca GPU dari satu tekstur.
@@ -91,7 +92,7 @@ export class People {
 
   /** Tangan memegang barangnya dengan IK dua tulang: gagang sapu, gagang gerobak, dan setang motor. */
   private hands(ch: Character, clip: string, frame: number) {
-    if (clip === 'dorong') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(0.336 * k, 0.88, 0.36));
+    if (clip === 'dorong') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(GRIP[0] * k, GRIP[1], GRIP[2]));
     if (clip === 'naik') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(0.27 * k, 1.15, 0.62));
     if (clip === 'sapu') {
       const bone = ch.skeleton.bones[HAND], m = new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, ch.skeleton.boneInverses[HAND]);
