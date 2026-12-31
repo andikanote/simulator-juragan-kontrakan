@@ -5,13 +5,12 @@ import { NO_PROBE, U } from './materials';
 export class Probe {
   private target = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   private cube = new THREE.CubeCamera(0.4, 160, this.target);
-  private face = 0; private wait = 0; private ready = false;
+  private face = 0; private ready = false;
 
-  /** `every` adalah jarak antar sisi dalam frame, 0 berarti mati. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, every: number, hide: THREE.Object3D[]) {
-    if (!every) { U.uProbeOn.value = 0; return; }
-    if (this.ready && ++this.wait < every) return;
-    this.wait = 0;
+  /** `due` berarti giliran satu sisi digambar di frame ini. */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, on: boolean, due: boolean, hide: THREE.Object3D[]) {
+    if (!on) { U.uProbeOn.value = 0; return; }
+    if (this.ready && !due) return;
     const { cube } = this;
     if (cube.coordinateSystem !== renderer.coordinateSystem) { cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); }
     if (this.face === 0) { cube.position.set(at.x, at.y + 1.7, at.z); cube.updateMatrixWorld(true); }

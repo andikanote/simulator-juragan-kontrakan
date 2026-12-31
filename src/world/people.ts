@@ -102,6 +102,7 @@ export class People {
     }
   }
   private broom = new THREE.Matrix4();
+  private view = new THREE.Frustum(); private ball = new THREE.Sphere();
   /** Wireframe butuh segitiga yang terpisah, jadi atributnya dipecah hanya saat tampilan itu dipakai. */
   wire(on: boolean) {
     for (const b of [...this.near.values(), ...this.far.values(), ...this.dots.values(), ...this.props.values()]) {
@@ -119,7 +120,8 @@ export class People {
   /** Orang jauh, tidak perlu ikut digambar di pantulan. */
   get distant() { return [...this.dots.values()].map((b) => b.mesh); }
   /** Gambar semua orang. `sharp` jarak model rapat dalam meter. */
-  update(list: Person[], eye: THREE.Vector3, sharp: number, reach: number) {
+  update(list: Person[], cam: THREE.PerspectiveCamera, sharp: number, reach: number) {
+    const eye = cam.position, view = this.view.setFromProjectionMatrix(this.o.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const all = [...this.near.values(), ...this.far.values(), ...this.dots.values(), ...this.props.values()], { o } = this;
     for (const b of all) b.n = 0;
     for (const p of list) {
@@ -127,11 +129,13 @@ export class People {
       const d = Math.hypot(p.x - eye.x, p.z - eye.z);
       // Orang yang menempel di kamera disembunyikan supaya tidak menutupi layar.
       if (d > reach || (d < 1.1 && Math.abs(p.y + 1.4 - eye.y) < 1.2)) continue;
+      // Yang jauh tidak punya bayangan dan tidak ikut terpantul, jadi di luar layar tidak perlu digambar. Dilonggarkan 4 m untuk putaran kamera.
+      if (d >= 34 && !view.intersectsSphere(this.ball.set(o.position.set(p.x, p.y + 1, p.z), 4))) continue;
       o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.rot, 0); o.scale.setScalar(p.scale); o.updateMatrix();
       this.put((d < sharp ? this.near : d < 34 ? this.far : this.dots).get(p.body as string)!, p);
       if (p.prop && d < 60) this.put(this.props.get(p.prop)!, p, p.propColor);
     }
-    for (const b of all) { b.mesh.count = b.n; b.mesh.visible = b.n > 0; if (b.n) for (const a of [b.mesh.instanceMatrix, b.pose, b.a, b.b, b.c]) a.needsUpdate = true; }
+    for (const b of all) { b.mesh.count = b.n; b.mesh.visible = b.n > 0; if (b.n) for (const a of [b.mesh.instanceMatrix, b.pose, b.a, b.b, b.c]) { a.clearUpdateRanges(); a.addUpdateRange(0, b.n * a.itemSize); a.needsUpdate = true; } }
   }
   /** Lama satu putaran animasi dalam detik. */
   length(act: Act) { return this.clips.get(act)!.frames / 24; }

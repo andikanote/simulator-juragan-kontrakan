@@ -8,15 +8,27 @@ import { Cats, People, type Act, type Body, type Person, type Prop } from './peo
 import type { Cart } from './cart';
 import type { Splash } from './splash';
 import { LAMP_2700K, U, enhance } from './materials';
+import { route, type P } from './nav';
+import type { Cover } from './shelter';
 
 // Dokumen meminta 40 orang bergerak di dekat pemain; sekarang 64, 100 sosok sederhana di kejauhan, 20 kendaraan.
 export const NEAR = 72, FAR = 80, VEHICLES = 20;
 const SPAN = 92;
 
-type Loop = 'wrap' | 'pingpong' | 'ring' | 'stand' | 'sit' | 'once';
+type Loop = 'wrap' | 'pingpong' | 'ring' | 'stand' | 'sit' | 'once' | 'meet';
+/** Dua warga yang datang, ngobrol sebentar di satu tempat, lalu pulang. */
+interface Meeting { pair: [Walker, Walker]; phase: 'pergi' | 'datang' | 'ngobrol' | 'pulang'; left: number; spot: number }
+/** Tempat ngobrol di tepi trotoar dan halaman, di luar jalur kendaraan. `via` titik yang dilewati supaya tidak menabrak tiang gerbang. Pasangan pertama memakai yang ganjil, pasangan kedua yang genap. */
+export const CHATS: { x: number; z: number; via: P[] }[] = [
+  { x: 3.9, z: 17.4, via: [{ x: -9.6, z: 16.4 }, { x: 3.9, z: 16.4 }] }, ...[1, 17.5, -24.5].map((x) => ({ x, z: 22.05, via: [{ x, z: 22.75 }] })),
+];
+/** Jalur kaki melewati titik-titik `via`. */
+export const stroll = (from: P, to: P, via: P[] = []): P[] => [...via, to].flatMap((p, i) => route(i ? via[i - 1] : from, p));
+/** Ujung trotoar, tempat warga datang dan pulang. */
+const ENDS = [-46, 46], ENDS_Z = 22.75;
 /** Titik jalan: x, z, dan tinggi lantai kalau bukan di tanah. */
 export type Step3 = [number, number, number?];
-export interface Walker { /** Penyewa yang sedang berjalan ini, dan apa yang terjadi sesampainya. */ who?: { id: number; name: string }; mood?: 'pergi' | 'pulang'; done?: () => void; lift?: number; /** Sisa waktu melambai. */ greet?: number; path: Step3[]; loop: Loop; seg: number; t: number; dir: 1 | -1; speed: number; x: number; z: number; rot: number; /** Bergeser untuk menghindar. */ ox: number; oz: number; act: Act; me: Person; hours?: [number, number][]; dry?: boolean; shown: boolean; stride: number; cart?: number; seat?: number; wait: number; pause: boolean }
+export interface Walker { /** Titik belok yang masih harus dilewati, di luar jalur biasanya. */ trek?: P[]; /** Sedang pulang, lalu hilang sesampainya. */ leaving?: boolean; /** Penyewa yang sedang berjalan ini, dan apa yang terjadi sesampainya. */ who?: { id: number; name: string }; mood?: 'pergi' | 'pulang'; done?: () => void; lift?: number; /** Sisa waktu melambai. */ greet?: number; path: Step3[]; loop: Loop; seg: number; t: number; dir: 1 | -1; speed: number; x: number; z: number; rot: number; /** Bergeser untuk menghindar. */ ox: number; oz: number; act: Act; me: Person; hours?: [number, number][]; dry?: boolean; shown: boolean; stride: number; cart?: number; seat?: number; wait: number; pause: boolean }
 interface Far { x: number; z: number; v: number; me: Person }
 interface Vehicle { kind: number; slot: number; x: number; z: number; dir: 1 | -1; v: number; max: number; len: number; active: boolean }
 
@@ -115,9 +127,22 @@ export class Crowd {
     for (const [x, z] of this.cats.spots) if (near(x, z, 3)) out.push(guard(x, z, 0.12, 0.12, 0.4));
     return out;
   }
+  /** Gerobak, kendaraan, dan payung yang menahan hujan. */
+  covers(at: { x: number; z: number }): Cover[] {
+    const out: Cover[] = [], near = (x: number, z: number) => Math.abs(x - at.x) < 16 && Math.abs(z - at.z) < 16;
+    for (const w of this.walkers) if (w.cart !== undefined && w.shown && near(w.me.x, w.me.z)) {
+      const c = this.carts[w.cart], s = Math.abs(Math.sin(c.rotation.y)), k = Math.abs(Math.cos(c.rotation.y)); out.push({ x: c.position.x, z: c.position.z, hx: 0.5 * k + 0.85 * s, hz: 0.5 * s + 0.85 * k, top: c.position.y + 2 });
+    }
+    for (const p of this.shaded) if (near(p.x, p.z)) out.push({ x: p.x + Math.sin(p.rot) * 0.25 - Math.cos(p.rot) * 0.2, z: p.z + Math.cos(p.rot) * 0.25 + Math.sin(p.rot) * 0.2, hx: 0.55, hz: 0.55, top: p.y + 1.95 * p.scale });
+    for (const v of this.vehicles) if (v.active && v.kind !== 2 && near(v.x, v.z)) out.push({ x: v.x, z: v.z, hx: 1.9, hz: 0.8, top: 1.35 });
+    return out;
+  }
+  /** Warga yang sedang memakai payung. */
+  private shaded: Person[] = [];
   /** Orang yang sedang berjalan, untuk palang gerbang. */
   get walking() { return [...this.walkers, ...this.home].filter((w) => w.shown).map((w) => w.me); }
   private walkers: Walker[] = [];
+  private meets: Meeting[] = [];
   private far: Far[] = [];
   private vehicles: Vehicle[] = [];
   readonly people; private cats; private riders: Person[] = []; private home: Walker[] = [];
@@ -136,7 +161,7 @@ export class Crowd {
   /** `free` mengeluarkan kucing dari benda padat, `push` untuk orang. */
   constructor(scene: THREE.Scene, free: (p: { x: number; z: number }) => void, private push: (p: { x: number; z: number }) => void) {
     const cloth = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { tint: true });
-    const metal = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true, wet: true });
+    const metal = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true });
     const inst = (g: THREE.BufferGeometry, n: number, mat: THREE.Material = cloth) => {
       const m = new THREE.InstancedMesh(g, mat, n);
       m.receiveShadow = m.castShadow = true;
@@ -159,6 +184,7 @@ export class Crowd {
       scene.add(g); this.carts.push(g);
     }
     for (let i = 0; i < NEAR; i++) this.walkers.push(this.makeWalker(i));
+    for (const i of [42, 44]) this.meets.push({ pair: [this.walkers[i], this.walkers[i + 1]], phase: 'pergi', left: 0, spot: i === 42 ? 1 : 0 });
     this.walkers.push(...this.patrol());
     for (let i = 0; i < 9; i++) { const w = this.walker(i + 200, { path: [[0, 0]], loop: 'once' }); w.shown = false; this.home.push(w); }
     for (let i = 0; i < FAR; i++) {
@@ -209,14 +235,15 @@ export class Crowd {
     if (i < 39) return W({ path: [[[WARUNG_X + 4.3, 22], [WARUNG_X + 3.6, 22.3]][i - 37] as [number, number]], loop: 'sit', seat: 0.42, rot: i === 37 ? -0.5 : 0.7, act: 'duduk', body: i === 37 ? 'bapak' : 'sarung', hours: [[7, 11], [15.5, 23]] });
     // Penjual keliling mendorong gerobak
     if (i < 42) return W({ scale: 1, speed: 0.62, act: 'dorong', body: 'bapak', cart: i - 40 < 0 ? undefined : i - 40, path: i === 39 ? [[-44, 34.9], [44, 34.9]] : i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-9.3, 16.4], [-9.3, -19.5], [-4, -22.6], [7, -22.4]], loop: 'pingpong', ...(i === 39 ? { act: 'jalan' as Act, speed: 1.1 } : {}) });
-    if (i < 46) return W({ path: [[[-3.5, -20.6], [-2.7, -20.6], [5, 15.8], [5, 16.6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42], act: 'bicara', hours: [[7, 11.5], [15, 22]] });
+    // Dua pasang warga yang datang untuk ngobrol sebentar, diatur oleh meet().
+    if (i < 46) return W({ path: [[ENDS[i % 2], ENDS_Z]], loop: 'meet', speed: 1.15, act: 'jalan', shown: false });
     if (i < 50) return W({ path: [[POS.x - 0.6 + ((i - 46) % 2) * 1.1, POS.z + (i < 48 ? -0.95 : 0.95)]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', body: (['pemuda', 'bapak', 'mbak', 'sarung'] as Body[])[i - 46], hours: i < 48 ? [[8, 12], [15.5, 24], [0, 4.5]] : [[8, 12], [15.5, 24], [0, 1]] });
     // Menyapu halaman pagi dan sore, menyiram tanaman, dan penjual gorengan
     if (i < 53) return W({ speed: 0.16, act: 'sapu', prop: 'sapu', body: (['mbak', 'bapak', 'hijab'] as Body[])[i - 50], path: ([[[-13.8, 13], [-13.8, 3]], [[-5.2, 35.7], [-2.6, 35.7]], [[7, -22], [3, -22]]] as [number, number][][])[i - 50], loop: 'pingpong', hours: [[5.4, 9], [16, 18.2]], dry: true });
     if (i < 55) return W({ path: [[[-13.55, 2.2], [-8.75, 4.4]][i - 53] as [number, number]], loop: 'stand', rot: i === 53 ? -Math.PI / 2 : Math.PI / 2, act: 'siram', prop: 'gembor', body: i === 53 ? 'sarung' : 'hijab', hours: [[6, 9], [16, 18.2]], dry: true });
     if (i === 55) return W({ path: [[GORENGAN_X, 20.98]], loop: 'stand', rot: 0, act: 'bicara', body: 'bapak', hours: [[14, 22]] });
-    if (i < 58) return W({ path: [[GORENGAN_X - 0.4 + (i - 56) * 0.75, 22.65]], loop: 'stand', rot: Math.PI + (i - 56) * 0.3, act: i === 56 ? 'diam' : 'bicara', hours: [[15, 21]] });
-    if (i < 60) return W({ path: [[-16.4 - (i - 58) * 1.1, 36.0]], loop: 'stand', rot: (i - 58) * 2.2 + 0.6, act: 'bicara', body: 'sarung', hours: [[4.4, 6], [17.4, 19.8]] });
+    if (i < 58) return W({ path: [[GORENGAN_X - 0.4 + (i - 56) * 0.75, 22.65]], loop: 'stand', rot: Math.PI + (i - 56) * 0.3, act: i === 56 ? 'diam' : 'bicara', hours: [[15, 21]], dry: true });
+    if (i < 60) return W({ path: [[-16.4 - (i - 58) * 1.1, 36.0]], loop: 'stand', rot: i === 58 ? -Math.PI / 2 : Math.PI / 2, act: 'bicara', body: 'sarung', hours: [[4.4, 6], [17.4, 19.8]], dry: true });
     const z = i % 2 ? 22.7 + Math.random() * 0.34 : 33.8 + Math.random() * 1.15;
     return W({ dir: i % 4 < 2 ? 1 : -1, path: [[-46, z], [46, z]], loop: 'wrap' });
   }
@@ -240,26 +267,32 @@ export class Crowd {
     w.ox = THREE.MathUtils.damp(w.ox, ax * k, 3.5, dt); w.oz = THREE.MathUtils.damp(w.oz, az * k, 3.5, dt);
   }
 
-  update(dt: number, hour: number, player: { x: number; z: number }, height: (z: number, x?: number) => number, rain: number, water: Splash, eye: THREE.Vector3, detail: number) {
+  update(dt: number, hour: number, player: { x: number; z: number }, height: (z: number, x?: number) => number, rain: number, water: Splash, cam: THREE.PerspectiveCamera, detail: number) {
+    this.shaded.length = 0;
+    const eye = cam.position;
     const busy = rush(hour), o = this.o, crossing: number[] = [], people = Math.round(NEAR * (0.35 + 0.65 * busy)), draw: Person[] = [];
     if (player.z > STREET.z0 - 0.4 && player.z < STREET.z1 + 0.4 && Math.abs(player.x - ZEBRA_X) < 2.4) crossing.push(player.z);
     for (const p of this.others) if (p.z > STREET.z0 + 0.3 && p.z < STREET.z1 - 0.3) crossing.push(p.z);
 
     this.neighbours(dt, hour);
+    this.clock += dt;
+    for (const m of this.meets) this.meet(m, dt, ((hour >= 7 && hour < 11.5) || (hour >= 15 && hour < 21)) && rain <= 0.15, player);
     [...this.walkers, ...this.home, ...this.porch].forEach((w, i) => {
       if (!w) return;
       const { me } = w;
-      if (w.loop !== 'once' && !w.who) {
+      if (w.loop !== 'once' && w.loop !== 'meet' && !w.who) {
         // Malam hari sebagian orang sudah masuk rumah. Mereka hanya muncul dan hilang saat jauh dari pemain.
         const want = (w.hours ? w.hours.some(([a, b]) => hour >= a && hour < b) : i * 7 % NEAR < people) && !(w.dry && rain > 0.15);
         // Peronda mulai dari sudut kompleks yang paling jauh dari pemain, supaya tidak muncul tiba-tiba di depannya.
         if (want && !w.shown && w.loop === 'ring' && i >= NEAR) { let far = 0; w.path.forEach(([x, z], k) => { if (Math.hypot(x - player.x, z - player.z) > Math.hypot(w.path[far][0] - player.x, w.path[far][1] - player.z)) far = k; }); w.seg = far; [w.x, w.z] = [w.path[far][0], w.path[far][1]]; }
-        if (want !== w.shown && (Math.hypot(w.x - player.x, w.z - player.z) > 15 || this.first)) w.shown = want;
+        if (want !== w.shown && (Math.hypot(w.x - player.x, w.z - player.z) > 15 || this.first)) { w.shown = want; w.trek = undefined; w.leaving = false; w.ox = w.oz = 0; }
+        // Yang sedang berdiri tidak menunggu sampai pemain pergi. Kalau waktunya habis atau hujan turun, mereka berjalan pulang.
+        else if (!want && w.shown && w.loop === 'stand' && !w.trek) this.goHome(w, player);
       }
       if (w.cart !== undefined) { this.carts[w.cart].visible = w.shown; if (!w.shown) this.models[w.cart]?.update(dt, 0, false, false, 0); }
       if (!w.shown) return;
-      const still = w.loop === 'stand' || w.loop === 'sit';
-      const covered = rain > 0.2 && i % 5 < 3 && !still && !w.cart && w.act !== 'dorong' && w.act !== 'lari', hurry = rain > 0.25 && !covered && !still && w.act === 'jalan' ? 1.8 : 1;
+      const chat = w.loop === 'meet' && !w.trek, still = (w.loop === 'stand' && !w.trek) || w.loop === 'sit' || chat, usual: Act = w.trek ? (me.prop === 'belanja' ? 'bawa' : 'jalan') : w.act;
+      const covered = rain > 0.2 && i % 5 < 3 && !still && !w.cart && w.act !== 'dorong' && w.act !== 'lari', hurry = rain > 0.25 && !covered && !still && usual === 'jalan' ? 1.8 : 1;
       // Penjual gerobak berhenti kalau ada orang tepat di depan gerobaknya.
       const held = w.act === 'dorong' && Math.hypot(w.x + w.ox + Math.sin(me.rot) * 2 - player.x, w.z + w.oz + Math.cos(me.rot) * 2 - player.z) < 1.5;
       // Kendaraan yang sedang lewat tepat di depan ditunggu dulu.
@@ -277,10 +310,11 @@ export class Crowd {
         if (car) { const s = Math.sin(car.dir), k = Math.cos(car.dir), v = (p.x - car.x) * s + (p.z - car.z) * k, move = (v < 0 ? -1 : 1) * (car.wide + 0.22) - v; p.x += s * move; p.z += k * move; }
         this.push(p); w.ox = p.x - w.x; w.oz = p.z - w.z;
       }
+      if (chat) { w.ox = THREE.MathUtils.damp(w.ox, 0, 3, dt); w.oz = THREE.MathUtils.damp(w.oz, 0, 3, dt); }
       const x = w.x + w.ox, z = w.z + w.oz;
       if (z > STREET.z0 && z < STREET.z1) crossing.push(z);
       if (w.greet) w.greet = Math.max(0, w.greet - dt);
-      const act: Act = w.greet ? (w.loop === 'sit' ? 'sapaduduk' : 'sapa') : !moving && !still ? 'diam' : covered ? 'payung' : hurry > 1 ? 'lari' : w.act, len = this.people.length(act), before = Math.floor(me.phase * 2);
+      const act: Act = w.greet ? (w.loop === 'sit' ? 'sapaduduk' : 'sapa') : !moving && !still ? 'diam' : covered ? 'payung' : hurry > 1 ? 'lari' : (chat || (w.loop === 'stand' && w.path[0][1] === 36)) && !w.trek ? (this.together(w, i) && Math.floor(this.clock / 4.5 + (i >> 1)) % 2 === i % 2 ? 'bicara' : 'diam') : usual, len = this.people.length(act), before = Math.floor(me.phase * 2);
       // Langkah animasi mengikuti jarak yang ditempuh, supaya kakinya tidak meluncur.
       const reach = act === 'lari' ? 2.05 : act === 'dorong' ? 0.86 : 1.12;
       me.phase += moving && act !== 'sapu' ? (dt * w.speed * hurry) / (reach * me.scale) : dt / len;
@@ -296,6 +330,7 @@ export class Crowd {
       me.visible = true;
       const own = me.prop; if (covered) me.prop = 'payung';
       draw.push(covered ? { ...me } : me); me.prop = own;
+      if (covered) this.shaded.push(me);
       if (w.cart !== undefined) {
         const g = this.carts[w.cart], model = this.models[w.cart], ahead = model?.ahead ?? 1.4, from = [g.position.x, g.position.z];
         g.position.set(x + Math.sin(me.rot) * ahead, height(z, x), z + Math.cos(me.rot) * ahead);
@@ -359,7 +394,7 @@ export class Crowd {
       if (v.kind === 2) { const p = this.riders[v.slot]; Object.assign(p, { x: v.x - 0.25 * v.dir, y: -0.06 - 0.03, z: v.z, rot: v.dir * Math.PI / 2, phase: p.phase + dt }); draw.push(p); }
     });
     for (const m of [...this.kinds, ...this.lights]) m.instanceMatrix.needsUpdate = true;
-    this.people.update(draw, eye, 5 + detail * 10, 30 + detail * 75);
+    this.people.update(draw, cam, 5 + detail * 10, 30 + detail * 75);
   }
 
   private facing = new Map<Walker, number>();
@@ -377,7 +412,49 @@ export class Crowd {
   }
   private seen = new Map<number, Talker>();
 
+  private clock = 0;
+  /** Lawan bicaranya sudah di tempat. Pasangan selalu bernomor genap lalu ganjil. */
+  private together(w: Walker, i: number) { const o = this.walkers[i ^ 1]; return o.shown && !o.trek && Math.hypot(o.x - w.x, o.z - w.z) < 2; }
+  /** Jalan kaki ke ujung trotoar yang lebih jauh dari pemain, lalu menghilang di sana. */
+  private goHome(w: Walker, player: P, lag = 0, via?: P[]) {
+    const x = Math.abs(ENDS[0] - player.x) > Math.abs(ENDS[1] - player.x) ? ENDS[0] : ENDS[1];
+    w.trek = stroll({ x: w.x, z: w.z }, { x, z: w.z > STREET.z1 ? 34.2 : ENDS_Z }, via); w.leaving = true; w.wait = lag;
+  }
+  private meet(m: Meeting, dt: number, want: boolean, player: P) {
+    const { pair } = m;
+    if (m.phase === 'pergi') {
+      m.left -= dt;
+      if (!want || m.left > 0) return;
+      m.spot = (m.spot + 2) % CHATS.length;
+      const c = CHATS[m.spot], side = Math.abs(ENDS[0] - player.x) > Math.abs(ENDS[1] - player.x) ? 0 : 1;
+      pair.forEach((w, k) => {
+        const to = { x: c.x + (k ? 0.55 : -0.55), z: c.z };
+        // Saat permainan baru dibuka mereka sudah di tempatnya. Selebihnya datang dari ujung trotoar, yang satu sedikit di belakang.
+        const at = this.first ? to : { x: ENDS[side], z: ENDS_Z };
+        Object.assign(w, { x: at.x, z: at.z, ox: 0, oz: 0, shown: true, leaving: false, wait: this.first ? 0 : k * 1.1, trek: this.first ? undefined : stroll(at, to, c.via) });
+      });
+      m.phase = 'datang';
+    } else if (m.phase === 'datang' || m.phase === 'ngobrol') {
+      const ready = pair.every((w) => !w.trek);
+      if (ready && m.phase === 'datang') { m.phase = 'ngobrol'; m.left = 25 + Math.random() * 25; }
+      for (const [w, o] of [pair, [pair[1], pair[0]]]) if (!w.trek) w.rot = Math.atan2(o.x + o.ox - w.x, o.z + o.oz - w.z);
+      if (m.phase === 'ngobrol') m.left -= dt;
+      if (!want || (m.phase === 'ngobrol' && m.left <= 0)) { m.phase = 'pulang'; pair.forEach((w, k) => this.goHome(w, player, k * 1.1, m.phase === 'pulang' && !w.trek ? [...CHATS[m.spot].via].reverse() : undefined)); }
+    } else if (pair.every((w) => !w.shown)) { m.phase = 'pergi'; m.left = 30 + Math.random() * 60; }
+  }
+
   private moveWalker(w: Walker, dt: number) {
+    if (w.trek) {
+      let go = w.speed * dt;
+      while (w.trek.length && go > 0) {
+        const [to] = w.trek, dx = to.x - w.x, dz = to.z - w.z, d = Math.hypot(dx, dz);
+        if (d > 0.01) w.rot = Math.atan2(dx, dz);
+        if (d <= go) { w.x = to.x; w.z = to.z; go -= d; w.trek.shift(); } else { w.x += (dx / d) * go; w.z += (dz / d) * go; go = 0; }
+      }
+      if (!w.trek.length) { w.trek = undefined; if (w.leaving) { w.leaving = false; w.shown = false; if (w.loop === 'stand') [w.x, w.z] = w.path[0]; } }
+      return;
+    }
+    if (w.loop === 'meet') return;
     if (w.loop === 'stand' || w.loop === 'sit') { w.x = w.path[0][0]; w.z = w.path[0][1]; return; }
     const n = w.path.length;
     const at = (k: number) => w.path[((k % n) + n) % n];

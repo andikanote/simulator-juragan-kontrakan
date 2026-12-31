@@ -6,9 +6,11 @@ const vert = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(posit
 const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines = {}) =>
   new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: true });
 const target = (w = 4, h = 4) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+/** Warna adegan 32 bit per piksel, separuh dari half float. Rentang terangnya tetap cukup untuk bloom, dan penghalus tepi jadi jauh lebih ringan. */
+const PACKED = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' } as const;
 const v = <T>(value: T) => ({ value });
 
-export interface PostOptions { samples: number; steps: number; /** Jumlah titik AO, 0 berarti mati. */ ao: number }
+export interface PostOptions { samples: number; /** Langkah kabut. 0 berarti tanpa efek akhir sama sekali, hanya tone mapping. */ steps: number; /** Jumlah titik AO, 0 berarti mati. */ ao: number }
 
 /** AO dan bayangan kontak, kabut volumetrik, bloom, adaptasi cahaya, tone mapping, gradasi, dan penajaman. */
 export class Post {
@@ -17,12 +19,12 @@ export class Post {
   dof = 0; focus = 8;
   private fog = target(); private fogBlur = target(); private ao = target(); private aoBlur = target();
   private mips = [target(), target(), target(), target()];
-  private eyes = [target(1, 1), target(1, 1)]; private fresh = true;
+  private eyes = [target(1, 1), target(1, 1)]; private fresh = true; private cold = true;
   private quad = new FullScreenQuad();
-  private volume; private occlusion; private aoSmooth; private adapt; private blur; private down; private up; private final;
+  private volume; private occlusion; private aoSmooth; private adapt; private blur; private down; private up; private final; private plain;
 
   constructor(private o: PostOptions) {
-    this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: o.samples, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+    this.scene = new THREE.WebGLRenderTarget(4, 4, { ...PACKED, samples: o.samples, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
     this.volume = pass(`
       precision highp sampler2DShadow;
       varying vec2 vUv;
@@ -144,22 +146,27 @@ export class Post {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, smoothstep(0.0, 1.0, gl_FragColor.rgb), 0.38);
         gl_FragColor.rgb += (h(gl_FragCoord.xy + fract(uTime) * 91.0) - 0.5) * 0.01;
       }`, { tScene: v(this.scene.texture), tFog: v(this.fogBlur.texture), tBloom: v(this.mips[0].texture), tAo: v(this.aoBlur.texture), tEye: v(null), tDepth: v(this.scene.depthTexture), uTime: U.uTime, night: U.uNight, sunShare: v(0), dof: v(0), focus: v(8), px: v(new THREE.Vector2()), invProj: v(new THREE.Matrix4()) }, defines);
+    this.plain = pass(`varying vec2 vUv; uniform sampler2D t; void main() { gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }`, { t: v(this.scene.texture) });
     const ao = o.ao ? { AO: 1 } : {} as Record<string, number>;
     this.final = [finals(ao), finals({ ...ao, DOF: 1 })];
   }
 
-  resize(w: number, h: number, fogScale: number) {
+  resize(w: number, h: number, fogScale: number, samples = this.scene.samples) {
+    if (this.scene.samples !== samples) { this.scene.samples = samples; this.scene.dispose(); }
     this.scene.setSize(w, h);
     const s = (t: THREE.WebGLRenderTarget, k: number) => t.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
     s(this.fog, fogScale); s(this.fogBlur, fogScale);
     if (this.o.ao) { s(this.ao, 0.5); s(this.aoBlur, 0.5); }
     this.mips.forEach((m, i) => s(m, 0.25 / 2 ** i));
-    this.fresh = true;
   }
 
   render(renderer: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, dir: THREE.Vector3, sky: THREE.Color, density: number) {
     const run = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.quad.material = m; renderer.setRenderTarget(to); this.quad.render(renderer); };
     const px = (m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget) => { m.uniforms.t.value = t.texture; m.uniforms.px.value.set(1 / t.width, 1 / t.height); };
+    if (!this.o.steps) { run(this.plain, null); return; }
     const u = this.volume.uniforms;
     u.tShadow.value = sun.shadow.map?.depthTexture ?? null;
     u.invProj.value.copy(cam.projectionMatrixInverse); u.camWorld.value.copy(cam.matrixWorld); u.eye.value.copy(cam.position);
@@ -184,12 +191,14 @@ export class Post {
     const f = this.final[this.dof > 0.02 ? 1 : 0], w = f.uniforms;
     w.tEye.value = this.eyes[0].texture; w.sunShare.value = Math.min(0.62, sun.intensity * 0.2); w.dof.value = this.dof; w.focus.value = this.focus;
     w.px.value.set(1 / this.scene.width, 1 / this.scene.height); w.invProj.value.copy(cam.projectionMatrixInverse);
+    // Shader blur jarak disiapkan sekali di awal, tertutup gambar sesudahnya, supaya obrolan pertama tidak tersendat.
+    if (this.cold) { this.cold = false; run(this.final[1], null); }
     run(f, null);
     renderer.autoClear = auto;
   }
   dispose() {
     for (const t of [this.scene, this.fog, this.fogBlur, this.ao, this.aoBlur, ...this.eyes, ...this.mips]) t.dispose();
     this.scene.depthTexture?.dispose();
-    for (const m of [this.volume, this.occlusion, this.aoSmooth, this.adapt, this.blur, this.down, this.up, ...this.final]) m.dispose();
+    for (const m of [this.volume, this.occlusion, this.aoSmooth, this.adapt, this.blur, this.down, this.up, this.plain, ...this.final]) m.dispose();
   }
 }

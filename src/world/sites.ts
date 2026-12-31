@@ -102,6 +102,9 @@ export class Sites {
     if (build.done || build.from) { site.terrace = t; terraces.push(t); }
     return site;
   }
+  /** Bangunan di lahan ekspansi untuk peta teduh, dan tandanya kalau ada bagian yang berubah. */
+  get roofs() { return this.sites.map((s) => s.root); }
+  get roofKey() { return this.sites.map((s) => `${s.build.plot}:${s.key}:${s.parts.filter((x) => x.object.visible).length}`).join(); }
   private shut(site: Site) {
     this.scene.remove(site.root);
     site.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
@@ -254,7 +257,7 @@ export class Sites {
   private seat = new THREE.Vector3(0.95, 0.35, 0.36);
   private trips = 0;
   private makeTruck(): Sites['truck'] {
-    const paintwork = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 }), { wet: true });
+    const paintwork = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 }));
     const group = new THREE.Group(), b = new Builder();
     b.box(-0.75, 0.55, 0, 2.5, 0.08, 1.6, '#3a4148').box(-0.75, 0.62, 0.78, 2.5, 0.36, 0.05, '#f0eee8').box(-0.75, 0.62, -0.78, 2.5, 0.36, 0.05, '#f0eee8').box(-1.98, 0.62, 0, 0.05, 0.36, 1.6, '#f0eee8').box(0, 0.4, 0, 3.8, 0.16, 0.9, '#2a2e33')
       .box(1.98, 0.42, 0, 0.08, 0.18, 1.5, '#2a2e33').box(1.96, 0.72, 0.55, 0.06, 0.16, 0.26, '#fff6df').box(1.96, 0.72, -0.55, 0.06, 0.16, 0.26, '#fff6df').box(-2, 0.5, 0.6, 0.04, 0.12, 0.2, '#c8281f').box(-2, 0.5, -0.6, 0.04, 0.12, 0.2, '#c8281f')

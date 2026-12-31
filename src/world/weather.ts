@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U } from './materials';
+import { MAX_COVERS, ROOF_TOP, U } from './materials';
 
 export type WeatherMode = 'otomatis' | 'cerah' | 'berawan' | 'gerimis' | 'hujan';
 /** Awan, hujan, dan angin yang dituju tiap cuaca. */
@@ -43,14 +43,24 @@ export class Weather {
     g.setAttribute('end', new THREE.BufferAttribute(end, 1));
     g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uRain: U.uRain, uColor: { value: new THREE.Color() }, uLean: { value: 1.2 }, uShift: { value: 0 } },
+      transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, uRain: U.uRain, uColor: { value: new THREE.Color() }, uLean: { value: 1.2 }, uShift: { value: 0 }, uRoof: U.uRoof, uRoofBox: U.uRoofBox, uCovers: U.uCovers, uCoverTop: U.uCoverTop },
       vertexShader: `attribute float end, seed; uniform float uTime, uRain, uLean, uShift; varying float vA;
+        uniform sampler2D uRoof; uniform vec4 uRoofBox, uCovers[${MAX_COVERS}]; uniform float uCoverTop[${MAX_COVERS}];
+        // Tinggi benda pertama yang dikenai hujan di titik ini. Tajuk pohon masih meloloskan sebagian tetes.
+        float stopAt(vec2 at) {
+          vec2 q = (at - uRoofBox.xy) * uRoofBox.zw; float h = 0.0;
+          if (all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))) { vec2 t = textureLod(uRoof, q, 0.0).rg * ${ROOF_TOP.toFixed(2)}; h = fract(seed * 57.3) < 0.75 ? max(t.r, t.g) : t.r; }
+          for (int i = 0; i < ${MAX_COVERS}; i++) if (abs(at.x - uCovers[i].x) < uCovers[i].z && abs(at.y - uCovers[i].y) < uCovers[i].w) h = max(h, uCoverTop[i]);
+          return h;
+        }
         void main() {
           vec3 box = vec3(30.0, 15.0, 30.0), base = cameraPosition - box * vec3(0.5, 0.45, 0.5);
           vec3 p = position * box; p.y -= uTime * (13.0 + seed * 5.0); p.x += uShift;
           p = base + mod(p - base, box);
-          p += vec3(-0.036 * uLean, 0.55, 0.0) * end * (0.7 + seed * 0.5);
-          vA = (seed < uRain ? 1.0 : 0.0) * (0.35 + 0.65 * (1.0 - end)) * step(0.0, p.y);
+          float stop = stopAt(p.xz), len = 0.7 + seed * 0.5, open = step(stop, p.y + 0.55 * len);
+          p += vec3(-0.036 * uLean, 0.55, 0.0) * end * len;
+          vA = (seed < uRain ? 1.0 : 0.0) * (0.35 + 0.65 * (1.0 - end)) * step(0.0, p.y) * open;
+          p.y = max(p.y, stop);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: 'uniform vec3 uColor; varying float vA; void main() { if (vA < 0.01) discard; gl_FragColor = vec4(uColor, vA * 0.34); }',

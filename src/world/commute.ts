@@ -4,6 +4,7 @@ import { guard, swap, type Collider } from './build';
 import { carGeo, lampGeo, motorGeo, type Crowd, type Step3, type Walker } from './crowd';
 import { BACK_Z, BIKES, CARS, IN_X, OUT_X, PLOTS, at, doorSpots, height, twoFloors, type DoorSpot } from './layout';
 import { U, enhance } from './materials';
+import type { Cover } from './shelter';
 import { route } from './nav';
 import type { Person } from './people';
 import { Track, type Leg } from './track';
@@ -59,7 +60,7 @@ export class Commute {
   private o = new THREE.Object3D(); private riders = new Map<number, Person>(); private dirty = true;
 
   constructor(scene: THREE.Scene, private colliders: Collider[], private crowd: Crowd) {
-    const paint = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true, wet: true });
+    const paint = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), { tint: true });
     const make = (geo: THREE.BufferGeometry, n: number, mat: THREE.Material, shadow: boolean) => { const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = m.receiveShadow = shadow; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
     this.mesh = { motor: make(motorGeo(), BIKES.n, paint, true), mobil: make(carGeo(), CARS.n, paint, true) };
     this.lamps = { motor: make(lampGeo(2), BIKES.n, new THREE.MeshBasicMaterial({ vertexColors: true }), false), mobil: make(lampGeo(0), CARS.n, new THREE.MeshBasicMaterial({ vertexColors: true }), false) };
@@ -77,6 +78,10 @@ export class Commute {
   /** Kendaraan bergerak sebagai kotak yang tidak bisa ditembus. */
   solids(p: P): Collider[] {
     return this.moving.filter((c) => Math.abs(c.x - p.x) < 5 && Math.abs(c.z - p.z) < 5).map((c) => { const s = SIZE[c.kind], a = Math.abs(Math.cos(c.dir)), b = Math.abs(Math.sin(c.dir)); return guard(c.x, c.z, a * s.long + b * s.wide, b * s.long + a * s.wide, s.tall); });
+  }
+  /** Mobil penyewa yang terparkir atau berjalan, untuk menahan hujan. */
+  covers(p: P): Cover[] {
+    return this.cars.filter((c) => c.kind === 'mobil' && Math.abs(c.x - p.x) < 16 && Math.abs(c.z - p.z) < 16).map((c) => { const s = SIZE[c.kind], a = Math.abs(Math.cos(c.dir)), b = Math.abs(Math.sin(c.dir)); return { x: c.x, z: c.z, hx: (a * s.long + b * s.wide) / 2, hz: (b * s.long + a * s.wide) / 2, top: 1.35 }; });
   }
   /** Kendaraan terdekat dari satu titik, untuk suara mesinnya. */
   nearest(p: P) {

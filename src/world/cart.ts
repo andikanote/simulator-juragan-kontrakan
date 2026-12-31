@@ -103,7 +103,7 @@ export class Cart {
         // Celah gelap sudah dibaca dari peta kekasaran, jadi peta AO yang sama tidak dipakai dua kali.
         m.aoMap = null; if (m.map) m.map.anisotropy = 4;
         if (m.name === 'kaca') m.depthWrite = false;
-        if (m.name === 'lampu') this.glow = m; else enhance(m, m.name === 'badan' ? { wet: true } : {});
+        if (m.name === 'lampu') this.glow = m; else enhance(m);
         ready.set(from, m.name === 'badan' && style === 'terpal' ? painted(m) : m);
       }
       return ready.get(from)!;
@@ -125,7 +125,7 @@ export class Cart {
     this.tip.position.copy(axle);
     for (const g of this.levels) { g.position.copy(axle).negate(); this.tip.add(g); }
     if (style === 'terpal') {
-      const own = new THREE.Group(), body = new THREE.Mesh(bare([canopy(), extras(axle, wheelX)]), enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide }), { wet: true }));
+      const own = new THREE.Group(), body = new THREE.Mesh(bare([canopy(), extras(axle, wheelX)]), enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide })));
       body.castShadow = body.receiveShadow = true; own.add(body);
       const board = (lines: string[], w: number, x: number, z: number, ry: number, map: THREE.Texture) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.21), enhance(new THREE.MeshStandardMaterial({ map, roughness: 0.55 })));

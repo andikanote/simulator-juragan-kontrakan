@@ -119,12 +119,14 @@ Kecepatan waktu dipilih di Settings atau dengan tombol `X`: x1 (satu hari 10 men
 
 | Grafis | Yang aktif |
 |---|---|
-| Ultra | Resolusi, bayangan, dan pantulan paling rapat |
+| Ultra | Bayangan, pantulan, kabut, dan penghalus tepi paling rapat |
 | Tinggi | Semua efek, bawaan mode otomatis |
 | Sedang | Tanpa ambient occlusion, pantulan lebih ringan |
 | Rendah | Tanpa pantulan, kabut volumetrik, dan efek akhir |
 
-Pilihan "otomatis" menurunkan resolusi dulu, lalu kualitas, kalau komputer tidak sanggup menjaga batas fps.
+Di semua tingkat, fps dijaga oleh [governor.ts](src/world/governor.ts). Kalau komputer kewalahan, penghalus tepi dikurangi dulu, lalu resolusi adegannya turun bertahap sampai 60%. Tulisan dan tombol tetap tajam, dan gambarnya kembali penuh saat sudah longgar. Pilihan "otomatis" juga boleh menurunkan tingkatnya.
+
+Beban gambar juga dibagi: kedalaman bangunan digambar lebih dulu ([prepass.ts](src/world/prepass.ts)) supaya yang tertutup tembok dilewati, dan bayangan, pantulan, serta probe bergiliran di frame yang berbeda (`draw()` di `src/main.ts`).
 
 Kanan atas layar menampilkan fps, penilaiannya, dan kualitas grafis yang sedang aktif. Batasnya dipilih di Settings: 60 (bawaan), hemat (40 fps di layar 120 Hz dan 30 fps di 60 Hz, supaya perangkat lebih dingin), atau maks. Saat panel terbuka atau satu menit tanpa sentuhan, game menggambar 20 fps. Saat jendela lain dipakai lebih dari 3 detik, cukup satu gambar per detik dan jam permainan tetap jalan. Semua ini tidak mengubah kualitas gambar.
 
@@ -224,14 +226,21 @@ Model aslinya sekitar 235.000 segitiga dengan tekstur 4K. Untuk meringankannya l
 node scripts/gerobak.mjs gerobak-asli.glb folder-tekstur public/gerobak.glb
 ```
 
-### Model musala
+### Benda basah saat hujan
+
+Semua benda yang memakai `enhance()` di `src/world/materials.ts` ikut basah: warnanya lebih gelap, permukaannya mengkilap, dan air mengalir di dinding. `src/world/shelter.ts` memetakan tinggi atap dari atas, sehingga lantai di bawah kanopi dan dinding di bawah teritisan tetap kering. Garis hujan juga berhenti di peta itu, lalu memercik di atasnya. Gerobak, mobil, dan payung ditambahkan tiap frame lewat `Shelter.move()`. Peta itu dibuat ulang hanya kalau ada bangunan yang berubah.
+
+### Model musala dan Rumah Juragan
 
 Musala di seberang jalan memakai `public/musala.glb`, sekitar 0,5 MB dan 7.700 segitiga. Model aslinya 50 MB dan 62.000 segitiga. `src/world/mosque.ts` memuatnya dan menyalakan jendelanya saat malam. Papan nama, lampu serambi, dan panel bawah pintunya dibuat di `src/world/kampung.ts`. Kalau berkasnya gagal dimuat, game memakai musala bentuk lama.
 
-Untuk meringankannya lagi, kecilkan dulu teksturnya sesuai daftar nama di awal `scripts/musala.mjs`, lalu jalankan:
+Rumah Juragan memakai `public/rumah.glb`, sekitar 0,6 MB dan 9.400 segitiga. Model aslinya 11,5 MB dan 61.000 segitiga. Rumahnya dimuat di `src/world/house.ts`, sedangkan halaman yang bisa dimasuki diatur lewat `YARD` di `src/world/layout.ts`. Kalau berkasnya gagal dimuat, game memakai rumah bentuk lama.
+
+Untuk meringankannya lagi, kecilkan dulu teksturnya sesuai daftar nama di awal `scripts/bangunan.mjs`, lalu jalankan:
 
 ```bash
-node scripts/musala.mjs small_mosque_hero_4k.glb folder-tekstur public/musala.glb
+node scripts/bangunan.mjs musala small_mosque_hero_4k.glb folder-tekstur public/musala.glb
+node scripts/bangunan.mjs rumah cluster_house_hero_1k.glb folder-tekstur public/rumah.glb
 ```
 
 ### Layar pembuka
@@ -265,7 +274,7 @@ Versi 0.1.0, masih prototipe.
 
 ## Kredit model 3D
 
-Gerobak bakso dan musala karya PandhuWibowo, lisensi [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bentuk dan teksturnya diringankan, dan salah satu gerobaknya dicat ulang serta diberi atap dan papan nama baru untuk permainan ini. Kredit di menu Settings wajib tetap tampil.
+Gerobak bakso, musala, dan Rumah Juragan karya PandhuWibowo, lisensi [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bentuk dan teksturnya diringankan, dan salah satu gerobaknya dicat ulang serta diberi atap dan papan nama baru untuk permainan ini. Kredit di menu Settings wajib tetap tampil.
 
 ## Data peta
 

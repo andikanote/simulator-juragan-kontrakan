@@ -2,18 +2,18 @@ import * as THREE from 'three';
 import { Builder, bike, sign, signTexture, type SignOpts } from './build';
 import { flagPole } from './flag';
 import { layerMaterials, type Layer } from './materials';
+import { HOUSE, HOUSE_DOOR } from './house';
 import { MOSQUE } from './mosque';
-import { BACK_Z, BEDS, BIKES, CARS, DRAIN, GORENGAN_X, IN_X, ISLAND, LANE, LOT, OUT_X, PLANTERS, PLOTS, POS, ROW, WARUNG_X, ZEBRA_X, doorSpots, drainCovered } from './layout';
+import { BACK_Z, BEDS, BIKES, CARS, DRAIN, GORENGAN_X, HOME, IN_X, ISLAND, LANE, LOT, OUT_X, PLANTERS, PLOTS, POS, WARUNG_X, YARD, ZEBRA_X, drainCovered } from './layout';
 
 const WALL = '#eee4d0', CAP = '#d2c8b4';
 /** Deret lama milik keluarga, tiga pintu. */
-const ROWS = doorSpots.map((d) => ({ z: d.fz, w: d.w }));
 
-export interface Kampung { colliders: Builder['colliders']; ground: THREE.Object3D[]; lamps: THREE.Vector4[]; plots: number[][]; /** Daerah yang beratap, supaya hujan tidak memercik di bawahnya. */ roofs: { x0: number; x1: number; z0: number; z1: number }[]; /** Apakah ada rumah di titik ini. */ busy: (x: number, z: number) => boolean; /** Ganti nama di papan rumah juragan. */ nameHome: (name: string) => void; mats: Record<Layer, THREE.Material> }
+export interface Kampung { colliders: Builder['colliders']; ground: THREE.Object3D[]; lamps: THREE.Vector4[]; plots: number[][]; /** Apakah ada rumah di titik ini. */ busy: (x: number, z: number) => boolean; /** Ganti nama di papan rumah juragan. */ nameHome: (name: string) => void; /** Titik di depan pintu Rumah Juragan. */ door: { x: number; z: number }; mats: Record<Layer, THREE.Material> }
 
 /** Semua yang diam di Kampung Melati. */
-/** `mosque` model musala yang sudah dimuat, atau null untuk memakai bentuk lama. */
-export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null = null): Kampung {
+/** `mosque` dan `home` model musala dan Rumah Juragan yang sudah dimuat, atau null untuk memakai bentuk lama. */
+export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null = null, home: THREE.Object3D | null = null): Kampung {
   const b = new Builder(true);
   const homes: [number, number, number, number][] = [];
   const lamps: THREE.Vector4[] = [];
@@ -88,7 +88,6 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
   flagPole(b);
 
   // Deret tiga pintu ada di sites.ts, karena bisa dinaikkan jadi bangunan lain.
-  const zEnd = ROW.top - ROWS.reduce((a, d) => a + d.w, 0);
   // Toren di belakang deret
   b.use('plain');
   b.add(new THREE.CylinderGeometry(0.55, 0.55, 1.2, 12).translate(-22.4, 3.9, 8), '#e27a2c').box(-22.4, 0, 8, 1.1, 3.3, 1.1, '#7b7670').guard(-22.4, 8, 1.1, 1.1, 4.5);
@@ -124,12 +123,23 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
   bulb(GORENGAN_X, 1.84, 21.75, 1.6, 0.07);
 
   // Rumah Pak Juned di seberang jalan
-  b.use('plaster').solid(-7.5, 0, 40.5, 9, 3.2, 7, '#b5c7b8').gable(-7.5, 3.2, 40.5, 10.4, 8, 1.8, '#a5583c');
-  b.use('ceramic').box(-7.5, 0, 36.97, 9.02, 0.8, 0.04, '#8f6a55').use('wood').box(-7.5, 2.95, 36.4, 9.4, 0.12, 1.3, '#8a5a34');
-  bulb(-6.3, 2.6, 36.5, 2.4);
-  b.use('wood');
-  b.box(-7.5, 0, 36.96, 1.2, 2.2, 0.08, '#5b3821').box(-10, 0.95, 36.97, 1.5, 1.2, 0.06, '#5b3821').box(-5, 0.95, 36.97, 1.5, 1.2, 0.06, '#5b3821').use('window').box(-10, 1.05, 36.95, 1.3, 1, 0.06, '#3f6d86').box(-5, 1.05, 36.95, 1.3, 1, 0.06, '#3f6d86').use('plain');
-  const plate: SignOpts = { w: 2.8, h: 0.6, bg: '#1f4f8a', border: '#fff' }, homeSign = put(['Rumah Juragan'], plate, -7.5, 2.7, 36.9, Math.PI);
+  if (home) {
+    scene.add(home);
+    // Pelat selokan selebar halaman, tembok samping, dan lampu di atas pintu.
+    b.use('concrete').box(HOUSE.x, 0, 36.64, YARD.x1 - YARD.x0, 0.08, 0.7, '#948e84');
+    for (const x of [YARD.x0 - 0.1, YARD.x1 + 0.1]) b.use('plaster').box(x, 0, 39.3, 0.14, 1.35, 4.6, '#d8cdb4').use('concrete').box(x, 1.35, 39.3, 0.22, 0.07, 4.68, '#8d877c');
+    // Dinding dalam di balik jendela: di samping kusen modelnya ada celah yang tembus ke belakang.
+    b.use('plain').box(HOUSE.x, 0.1, 41.98, 6.4, 5.9, 0.04, '#3b3a37').box(HOUSE.x + 1.35, 3.2, 41.3, 3.4, 2.8, 0.04, '#3b3a37');
+    bulb(HOUSE_DOOR.x, 2.86, 41.25, 2.4);
+  } else {
+    b.use('plaster').solid(-7.5, 0, 40.5, 9, 3.2, 7, '#b5c7b8').gable(-7.5, 3.2, 40.5, 10.4, 8, 1.8, '#a5583c');
+    b.use('ceramic').box(-7.5, 0, 36.97, 9.02, 0.8, 0.04, '#8f6a55').use('wood').box(-7.5, 2.95, 36.4, 9.4, 0.12, 1.3, '#8a5a34');
+    bulb(-6.3, 2.6, 36.5, 2.4);
+    b.use('wood');
+    b.box(-7.5, 0, 36.96, 1.2, 2.2, 0.08, '#5b3821').box(-10, 0.95, 36.97, 1.5, 1.2, 0.06, '#5b3821').box(-5, 0.95, 36.97, 1.5, 1.2, 0.06, '#5b3821').use('window').box(-10, 1.05, 36.95, 1.3, 1, 0.06, '#3f6d86').box(-5, 1.05, 36.95, 1.3, 1, 0.06, '#3f6d86').use('plain');
+  }
+  const plate: SignOpts = { w: 2.8, h: home ? 0.46 : 0.6, bg: '#1f4f8a', border: '#fff' };
+  const homeSign = home ? put(['Rumah Juragan'], plate, HOUSE.x + 1.2, 3.36, 40.86, Math.PI) : put(['Rumah Juragan'], plate, -7.5, 2.7, 36.9, Math.PI);
   const nameHome = (name: string) => { const m = homeSign.material as THREE.MeshLambertMaterial; m.map?.dispose(); m.map = signTexture([`Rumah ${name}`], plate); };
 
   // Tetangga, tiang listrik, dan kabel
@@ -195,11 +205,11 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
     put(['Musala Al-Ikhlas', 'Kampung Melati'], { w: 3.4, h: 0.72, bg: '#2f6248', border: '#d8c27a' }, x, 3.42, z - 4.62, Math.PI);
     bulb(x, 2.55, z - 4.05, 2.4);
   } else musala(b, put, bulb);
-  homes.push([-17.2, 41, 5, 5], [-7.5, 40.5, 6, 5]);
+  homes.push([-17.2, 41, 5, 5], home ? [HOUSE.x, 43.5, 4.2, 7.2] : [-7.5, 40.5, 6, 5]);
   // Kampung padat sampai ke kaki gedung
   for (let r = 0; r < 6; r++) for (let i = -13; i <= 13; i++) house(i * 7.7 + (r % 2) * 3, -51.6 - r * 8, 6.6, 6.6, 2.8 + ((i * i + r * 3) % 5) * 0.75);
   for (let r = 0; r < 6; r++) for (let i = 0; i < 7; i++) for (const s of [-1, 1]) house(s * (47.5 + r * 8.5), 7 - i * 7.3, 7, 6.3, 2.8 + ((i + r * 2) % 4) * 0.8);
-  for (let r = 0; r < 2; r++) for (let i = -9; i <= 9; i++) house(i * 8.6 + 3, 50 + r * 8.6, 7.2, 7, 3 + ((i + r + 20) % 4) * 0.9);
+  for (let r = 0; r < 2; r++) for (let i = -9; i <= 9; i++) if (home && !r && i === -1) n++; /* lahannya dipakai Rumah Juragan */ else house(i * 8.6 + 3, 50 + r * 8.6, 7.2, 7, 3 + ((i + r + 20) % 4) * 0.9);
   // Kios di seberang jalan: rolling door, terpal, dan papan nama
   [['Fotokopi Barokah', '#23507f'], ['Bengkel Pak Kumis', '#8a2a22'], ['Laundry Kiloan', '#2c6446'], ['Pulsa & Token', '#7d4c16'], ['Pangkas Rapi', '#4f3d6c']].forEach(([name, c], i) => {
     const x = [8.6, 17.2, 25.8, -25.8, -34.4][i];
@@ -213,7 +223,13 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
   // Atap pos ronda dan kedua kanopi parkir
   b.colliders.push({ x0: POS.x - 2.7, x1: POS.x + 2.7, z0: POS.z - 2.45, z1: POS.z + 2.45, y0: 2.3, h: 3.2 }, { x0: BIKES.x - 1.4, x1: BIKES.x + 1.9, z0: BIKES.z0 - 0.3, z1: BIKES.z0 + BIKES.n * BIKES.step + 0.3, y0: 2.2, h: 2.6 }, { x0: CARS.x, x1: CARS.x + 3.1, z0: CARS.z0 - 0.3, z1: CARS.z0 + 5 * CARS.step + 0.3, y0: 2.4, h: 2.9 });
   // Rumah seberang jalan dan belakang gang, terpal kios, serta terpal warung: kamera tidak boleh menembusnya.
-  b.colliders.push({ x0: -80, x1: 80, z0: 37.1, z1: 46, h: 6 }, { x0: -80, x1: 80, z0: -60, z1: -29.4, h: 6 }, { x0: WARUNG_X - 3, x1: WARUNG_X + 3, z0: 20, z1: 23.6, y0: 2.35, h: 3.6 });
+  if (home) b.colliders.push(
+    { x0: -80, x1: YARD.x0, z0: 37.1, z1: 46, h: 6 }, { x0: YARD.x1, x1: 4.8, z0: 37.1, z1: 46, h: 1.4 }, { x0: 4.8, x1: 80, z0: 37.1, z1: 46, h: 6 },
+    { x0: YARD.x0, x1: YARD.x1, z0: 41.66, z1: 50, h: 8 }, { x0: YARD.x0, x1: YARD.x1, z0: 40.88, z1: 41.66, y0: 2.95, h: 6.4 },
+    // Kanopi mobil, dua tiangnya, dan pagar tanaman
+    { x0: HOUSE.x - 3.35, x1: HOUSE.x - 0.45, z0: 37.3, z1: 41.66, y0: 2.6, h: 3.2 }, ...[0.58, 3.42].map((x) => ({ x0: HOUSE.x - x * 0.95 - 0.07, x1: HOUSE.x - x * 0.95 + 0.07, z0: 37.33, z1: 37.47, h: 2.8 })), { x0: HOUSE.x + 2.85, x1: YARD.x1, z0: 37.1, z1: 40.3, h: 0.8 });
+  else b.colliders.push({ x0: -80, x1: 80, z0: 37.1, z1: 46, h: 6 });
+  b.colliders.push({ x0: -80, x1: 80, z0: -60, z1: -29.4, h: 6 }, { x0: WARUNG_X - 3, x1: WARUNG_X + 3, z0: 20, z1: 23.6, y0: 2.35, h: 3.6 });
   for (const x of [8.6, 17.2, 25.8, -25.8, -34.4]) b.colliders.push({ x0: x - 2, x1: x + 2, z0: 35.4, z1: 37.2, y0: 2.25, h: 2.9 });
   b.colliders.push({ x0: -80, x1: -24.4, z0: -60, z1: 19.2, h: 4 }, { x0: 21.1, x1: 80, z0: -60, z1: 19.2, h: 4 });
   b.use('water').box(22.75, -0.1, -5, 2.7, 0.05, 48, '#46645f').use('concrete').box(21.35, 0, -5, 0.25, 0.5, 48, '#a9a39a').box(24.1, 0, -5, 0.25, 0.5, 48, '#a9a39a');
@@ -251,7 +267,7 @@ export function buildKampung(scene: THREE.Scene, mosque: THREE.Object3D | null =
   const busy = (x: number, z: number) => homes.some(([hx, hz, w, d]) => Math.abs(x - hx) < w && Math.abs(z - hz) < d);
   const mats = layerMaterials(), meshes = b.meshes(mats);
   for (const m of meshes.values()) scene.add(m);
-  return { colliders: b.colliders, ground: (['asphalt', 'paving', 'water'] as Layer[]).map((l) => meshes.get(l)!), lamps, plots: PLOTS.map((p) => [p.x, p.z, p.w, p.d]), roofs: [{ x0: ROW.back - 0.8, x1: ROW.front + 1.5, z0: zEnd - 0.4, z1: ROW.top + 0.4 }, ...b.colliders.filter((c) => c.y0)], busy, nameHome, mats };
+  return { colliders: b.colliders, ground: (['asphalt', 'paving', 'water'] as Layer[]).map((l) => meshes.get(l)!), lamps, plots: PLOTS.map((p) => [p.x, p.z, p.w, p.d]), busy, nameHome, door: home ? HOUSE_DOOR : { x: HOME.x, z: HOME.z + 0.6 }, mats };
 }
 
 /** Musala kecil di seberang jalan: serambi, kubah, dan pengeras suara. */

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { TEXTURES, characterTexture, noiseTexture } from './textures';
 
 export const MAX_LAMPS = 16;
+/** Tinggi atap tertinggi di peta teduh, dalam meter. */
+export const ROOF_TOP = 12.75;
+/** Peneduh yang bergerak di sekitar pemain: gerobak, kendaraan, dan payung. */
+export const MAX_COVERS = 24;
 /** Warna benda hitam 2700 K, untuk semua lampu di kampung. */
 export const LAMP_2700K = new THREE.Color().setRGB(1, 0.663, 0.341, THREE.SRGBColorSpace);
 /** Pengganti saat probe sedang digambar, karena tekstur tidak boleh dibaca sambil ditulis. */
@@ -26,13 +30,17 @@ export const U = {
   /** Tiga lampu khusus karakter, arahnya mengikuti kamera: utama, pengisi, dan tepi. */
   uKeyLight: { value: new THREE.Color(0, 0, 0) }, uFillLight: { value: new THREE.Color(0, 0, 0) }, uRimLight: { value: new THREE.Color(0, 0, 0) },
   uProbe: { value: NO_PROBE as THREE.Texture }, uProbeOn: { value: 0 },
+  /** Tinggi atap dilihat dari atas, dan letaknya: x dan z awal, lalu satu per lebar dan panjangnya. Diisi oleh shelter.ts. */
+  uRoof: { value: null as THREE.Texture | null }, uRoofBox: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** x, z, setengah lebar, dan setengah panjang tiap peneduh yang bergerak, lalu tingginya. */
+  uCovers: { value: Array.from({ length: MAX_COVERS }, () => new THREE.Vector4(0, 0, -1, -1)) }, uCoverTop: { value: new Float32Array(MAX_COVERS) },
   /** 1 kalau detail dekat dan lapuk halus digambar. */
   uFocus: { value: new THREE.Vector3(0, -99, 0) }, uDetail: { value: 1 },
 };
 
 /** Jenis lapuk yang melintasi ubin tekstur. */
 type Age = 'dinding' | 'atap' | 'logam' | 'jalan' | 'lantai' | 'tanah';
-interface Opts { wet?: boolean; ground?: boolean; water?: boolean; windows?: boolean; tower?: boolean; sway?: number; tint?: boolean; age?: Age; env?: boolean; leaf?: boolean; person?: boolean; /** Model bertekstur: hanya memakai tiga lampu karakter dan efek kehujanan. */ model?: boolean; packed?: boolean; self?: number; vertex?: (s: string) => string; key?: string }
+interface Opts { ground?: boolean; water?: boolean; windows?: boolean; tower?: boolean; sway?: number; tint?: boolean; age?: Age; env?: boolean; leaf?: boolean; /** Daun di model bangunan: basahnya tidak semengkilap benda lain. */ matte?: boolean; person?: boolean; /** Model bertekstur: hanya memakai tiga lampu karakter dan efek kehujanan. */ model?: boolean; packed?: boolean; self?: number; vertex?: (s: string) => string; key?: string }
 
 /** Angin yang sama untuk daun, kain, dan rumput: ayunan besar, lalu getar kecil. */
 export const WIND = `vec3 windAt(vec3 p, float flex) {
@@ -86,7 +94,10 @@ const AGE: Record<Age, string> = {
 
 /** Tambahkan lampu 2700K, basah, lapuk, pantulan, jendela menyala, dan goyangan angin ke material bawaan Three.js. */
 export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
+  /** Semua benda ikut basah. Jalan dan air punya rumus sendiri, orang memakai efek kehujanan, dan gedung jauh tidak perlu. */
+  const wets = !o.ground && !o.water && !o.person && !o.model && !o.tower;
   const standard = (mat as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial;
+  if (o.sway || o.water) mat.userData.sway = true;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     if (o.person) sh.uniforms.uSelf = { value: o.self ?? 99 };
@@ -121,7 +132,10 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
       uniform mat4 uReflectM;
       uniform vec3 uFocus;
       uniform sampler2D uStep; uniform vec2 uStepC; uniform float uStepOn;
+      uniform sampler2D uRoof; uniform vec4 uRoofBox;
       vec4 stepped = vec4(0.0); float pool = 0.0;
+      // Basah di titik ini, dan alur air yang sedang turun di dinding.
+      float soak = 0.0, runs = 0.0, pan = 0.0;
       float puddle = 0.0, cavity = 1.0;
       vec3 geoN = vec3(0.0, 1.0, 0.0);
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -130,6 +144,30 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
         vec3 sky = mix(uSkyRefl, uSkyTop, smoothstep(0.0, 0.7, R.y)), c = mix(uGround, sky, smoothstep(-0.12 - rough * 0.4, 0.1 + rough * 0.4, R.y));
         if (uProbeOn > 0.5 && rough < 0.62) c = mix(textureLod(uProbe, R, rough * 7.0).rgb, c, smoothstep(0.4, 0.62, rough));
         return c;
+      }
+      float roofAt(vec2 p) { vec2 q = (p - uRoofBox.xy) * uRoofBox.zw; return any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0))) ? 0.0 : textureLod(uRoof, q, 0.0).r * ${ROOF_TOP.toFixed(2)}; }
+      // 1 kalau titik ini kena hujan. Dinding dilihat miring ke luar, jadi bagian atas di bawah teritisan kering dan bagian bawahnya kena tempias.
+      float openSky(vec3 p, vec3 n) {
+        vec2 side = n.xz / max(length(n.xz), 0.001);
+        float up = smoothstep(0.35, 0.8, abs(n.y)), top = 1.0, wall = 1.0;
+        if (up > 0.0) top = 1.0 - smoothstep(0.2, 0.45, roofAt(p.xz) - p.y);
+        if (up < 1.0) for (int i = uDetail > 0.5 ? 0 : 1; i < (uDetail > 0.5 ? 3 : 2); i++) { float d = 0.25 + float(i) * 0.4; wall *= 1.0 - smoothstep(0.1, 0.6, roofAt(p.xz + side * d) - p.y - d * 3.2); }
+        return mix(wall, top, up) * smoothstep(-0.6, -0.3, n.y);
+      }
+      /** Air meresap: benda berpori menggelap, benda licin mengkilap, dan di sisi tegak airnya mengalir turun. */
+      void soakIn(vec3 n, inout vec3 color, inout float rough) {
+        if (uWet < 0.01) return;
+        float up = smoothstep(0.35, 0.8, n.y), along = abs(n.x) > abs(n.z) ? vWPos.z : vWPos.x;
+        float late = texture2D(uNoise, up > 0.5 ? vWPos.xz * 0.21 : vec2(along * 0.21, vWPos.y * 0.13)).r;
+        soak = openSky(vWPos, n) * smoothstep(late - 0.25, late + 0.25, uWet * 1.5 - 0.25);
+        runs = soak * (1.0 - up) * smoothstep(0.44, 0.66, texture2D(uNoise, vec2(along * 1.3, vWPos.y * 0.09 + uTime * 0.045 * step(0.02, uRain))).g);
+        // Lantai dan atap yang benar-benar datar menahan genangan tipis di beberapa tempat.
+        pan = soak * uPool * smoothstep(0.96, 0.99, n.y) * smoothstep(0.47, 0.6, texture2D(uNoise, vWPos.xz * 0.17 + 0.4).r);
+        float porous = smoothstep(0.4, 0.85, rough);
+        color *= 1.0 - soak * mix(0.2, 0.46 + 0.16 * up, porous) - runs * 0.2;
+        // Warna benda basah lebih pekat.
+        color = max(mix(vec3(dot(color, vec3(0.3, 0.59, 0.11))), color, 1.0 + soak * 0.22), 0.0);
+        rough = mix(rough, mix(0.34, 0.16, max(up, runs)), soak * (0.6 + 0.3 * max(up, runs))); rough = mix(rough, 0.06, pan);
       }
       // Riak tetes hujan: cincin yang melebar di tiap kotak kecil.
       vec2 ripple(vec2 p, float t) {
@@ -175,20 +213,20 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
         ${o.ground ? `
         // Air berkumpul di cekungan: gabungan noda besar dan tinggi kerikil.
         float stain = texture2D(roughnessMap, vWPos.xz * 0.043 + 0.17).b * 0.62 + texture2D(roughnessMap, vWPos.zx * 0.117).b * 0.38;
-        puddle = smoothstep(0.5 - uPool * 0.08, 0.57 - uPool * 0.07, 1.0 - stain - texelRoughness.r * 0.05 + 0.03) * uPool * up;
+        float open = uWet > 0.01 ? openSky(vWPos, vec3(0.0, 1.0, 0.0)) : 1.0;
+        puddle = open * smoothstep(0.5 - uPool * 0.08, 0.57 - uPool * 0.07, 1.0 - stain - texelRoughness.r * 0.05 + 0.03) * uPool * up;
         pool = puddle;
         // Air yang terinjak menyibak, sehingga dasar jalannya terlihat sebentar.
         vec2 stepUv = (vWPos.xz - uStepC) / 36.0 + 0.5;
         if (uStepOn > 0.5 && all(greaterThan(stepUv, vec2(0.0))) && all(lessThan(stepUv, vec2(1.0)))) { stepped = texture2D(uStep, stepUv); puddle *= 1.0 - min(stepped.b, 1.0) * 0.95; }
         // Tidak basah serentak: bagian tinggi dan berangin lebih dulu kering.
         float dryness = texture2D(uNoise, vWPos.xz * 0.083 + 0.6).r * 0.7 + texelRoughness.r * 0.3;
-        float film = smoothstep(dryness - 0.25, dryness + 0.25, uWet * 1.5 - 0.25) * up;
+        float film = smoothstep(dryness - 0.25, dryness + 0.25, uWet * 1.5 - 0.25) * up * (0.2 + 0.8 * open);
         diffuseColor.rgb *= 1.0 - film * 0.42 - puddle * 0.22;
         roughnessFactor = mix(roughnessFactor, 0.42, film);
-        roughnessFactor = mix(roughnessFactor, 0.04, puddle);` : o.wet ? `
-        diffuseColor.rgb *= 1.0 - uWet * (0.12 + up * 0.22);
-        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, uWet * up);` : ''}`);
-    }
+        roughnessFactor = mix(roughnessFactor, 0.04, puddle);` : wets ? 'soakIn(geoN, diffuseColor.rgb, roughnessFactor);' : ''}`);
+    } else if (wets) f = f.replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
+      { float rough = 0.8; geoN = ${o.leaf ? 'vec3(0.0, 1.0, 0.0)' : 'inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix)'}; soakIn(geoN, diffuseColor.rgb, rough); }`);
     if (o.person) f = f.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = abs(vKind - 6.0) < 0.5 ? 0.92 : 0.0;');
     if (o.ground) f = f.replace('#include <normal_fragment_maps>', `vec3 flatN = normal;
         #include <normal_fragment_maps>
@@ -286,6 +324,16 @@ export function enhance<T extends THREE.Material>(mat: T, o: Opts = {}): T {
         outgoingLight += around(reflect(-V, nW), roughnessFactor) * (F0 + (max(vec3(g), F0) - F0) * fr) * g * (0.5 + 0.5 * cavity);
       }
       #include <opaque_fragment>`);
+    // Lapisan air tipis memantulkan sekitarnya, paling jelas di sisi atas dan dari sudut landai.
+    if (wets) f = f.replace('#include <opaque_fragment>', `if (soak > 0.01) {
+        vec3 V = normalize(cameraPosition - vWPos), N = normalize(mix(nW, ${o.leaf ? 'nW' : 'geoN'}, 0.6)); float up = smoothstep(0.35, 0.8, N.y), far = length(vViewPosition);
+        if (uRain > 0.02 && up > 0.1 && far < 16.0) { vec2 r = ripple(vWPos.xz * 5.0, uTime * 1.1); N = normalize(N + vec3(r.x, 0.0, r.y) * 0.5 * uRain * up * (1.0 - far / 16.0)); }
+        float away = 1.0 - saturate(dot(V, N)), fr = pow(away, 5.0);
+        vec3 mirror = around(reflect(-V, N), mix(0.22, 0.05, pan));
+        ${o.leaf || o.matte ? 'outgoingLight += mirror * soak * (0.01 + 0.1 * fr);' : `outgoingLight += mirror * soak * (0.022 + 0.05 * runs + mix(0.5 * fr, 0.6 * pow(away, 3.5), up));
+        outgoingLight = mix(outgoingLight, mirror, pan * (0.12 + 0.6 * pow(away, 3.0)));`}
+      }
+      #include <opaque_fragment>`);
     sh.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => JSON.stringify(o) + standard;
@@ -301,10 +349,10 @@ export function layerMaterials(): Record<Layer, THREE.Material> {
   const textured = (k: keyof typeof TEXTURES, normal: number, o: Opts, extra: THREE.MeshStandardMaterialParameters = {}) =>
     enhance(new THREE.MeshStandardMaterial({ vertexColors: true, ...TEXTURES[k](), normalScale: new THREE.Vector2(normal, normal), roughness: 1, ...extra }), o);
   return {
-    plain: enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { wet: true, env: true }),
-    plaster: textured('plaster', 0.55, { wet: true, age: 'dinding' }), concrete: textured('concrete', 0.5, { wet: true, age: 'dinding' }), brick: textured('brick', 1.1, { wet: true, age: 'dinding' }),
-    ceramic: textured('ceramic', 0.5, { wet: true, env: true }), tile: textured('tile', 1.2, { wet: true, age: 'atap' }),
-    metal: textured('metal', 1, { wet: true, age: 'logam', env: true }, { metalness: 0.35 }), wood: textured('wood', 0.8, { wet: true }), soil: textured('soil', 1.1, { wet: true, age: 'tanah' }),
+    plain: enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { env: true }),
+    plaster: textured('plaster', 0.55, { age: 'dinding' }), concrete: textured('concrete', 0.5, { age: 'dinding' }), brick: textured('brick', 1.1, { age: 'dinding' }),
+    ceramic: textured('ceramic', 0.5, { env: true }), tile: textured('tile', 1.2, { age: 'atap' }),
+    metal: textured('metal', 1, { age: 'logam', env: true }, { metalness: 0.35 }), wood: textured('wood', 0.8, {}), soil: textured('soil', 1.1, { age: 'tanah' }),
     paving: textured('paving', 0.9, { ground: true, age: 'lantai' }), asphalt: textured('asphalt', 1.2, { ground: true, age: 'jalan' }),
     foliage: enhance(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 0.1, leaf: true }),
     cloth: enhance(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 0.12, leaf: true }),

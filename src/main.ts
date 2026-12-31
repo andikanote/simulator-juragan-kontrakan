@@ -29,16 +29,22 @@ import { HOME, PLOTS, START, STREET, at as pointAt, doorSpots, evidenceAt, heigh
 import { Ambient } from './world/audio';
 import { Player, VIEWS, pushOut, slab, type View } from './world/player';
 import { designPhoto, itemPhoto, roomPhoto } from './world/room';
+import { Governor, ladder } from './world/governor';
+import { CREW, TENANTS, makeCharacter } from './world/character';
+import { lampLit } from './world/doors';
+import { Prepass } from './world/prepass';
+import { Shelter } from './world/shelter';
 import { Sites } from './world/sites';
 import { VIEWS as CHAR_VIEWS } from './world/inspect';
 import { OwnerMood } from './world/mood';
 import { reveal, step as tahap } from './loading';
 import { loadCarts } from './world/cart';
 import { loadJuned } from './world/juned';
+import { loadHouse } from './world/house';
 import { loadMosque } from './world/mosque';
 import { Visitors, lookOf, portrait, type Label } from './world/visitors';
 
-const mosque = loadMosque();
+const mosque = loadMosque(), house = loadHouse();
 await tahap(0.12, 'Menyiapkan huruf');
 await document.fonts.load('700 40px "Baloo 2 Variable"').catch(() => []);
 
@@ -58,10 +64,16 @@ const cam = new THREE.PerspectiveCamera(55, 1, 0.12, 300);
 const sky = new Sky(scene);
 
 await tahap(0.2, 'Membangun kampung');
-const kampung = buildKampung(scene, await mosque);
+const before = new Set(scene.children);
+const kampung = buildKampung(scene, await mosque, await house);
+/** Bangunan tetap, untuk peta teduh. */
+const fixed = scene.children.filter((o) => !before.has(o));
+const prepass = new Prepass(scene, fixed, kampung.ground);
 await tahap(0.4, 'Menanam pohon');
 const plants = new Vegetation(scene, kampung.busy);
 kampung.colliders.push(...plants.solids);
+const shelter = new Shelter(plants.crowns);
+let shelterFor = '-';
 /** Rumput di lahan hilang begitu pembangunan dimulai. */
 const cleared = (x: number, z: number) => state.builds.some((b) => { const p = PLOTS[b.plot]; return Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2; });
 let clearedCount = -1;
@@ -74,7 +86,7 @@ const player = new Player(juned, scene, canvas, kampung.colliders, height);
 await tahap(0.62, 'Menyiapkan cuaca');
 const weather = new Weather(scene);
 const mirror = new PlanarReflection(-0.03), probe = new Probe();
-const water = new Splash(scene, kampung.ground, kampung.plots, kampung.roofs);
+const water = new Splash(scene, kampung.ground, kampung.plots, shelter.top);
 const ambient = new Ambient();
 player.onStep = (...a) => { water.foot(...a); ambient.step(a[5]); };
 weather.onThunder = (d) => ambient.thunder(d);
@@ -167,7 +179,7 @@ const ui = new UI(document.querySelector('#ui')!, {
   options: () => ({ jam: clockPace, batas: limit, grafis: choice, cuaca: weather.mode, kamera: player.view, suara: ambient.on ? 'nyala' : 'mati', karakter: debug ? CHAR_VIEWS[U.uView.value] : '', sorot: PICKS[PICK_ID.indexOf(U.uPick.value)] }),
   setOption(key, value) {
     if (key === 'jam') clockPace = value as Pace;
-    else if (key === 'batas') { limit = value as Limit; slow = 0; }
+    else if (key === 'batas') { limit = value as Limit; governor.reset(); localStorage.removeItem(`juragan-beban-${level}`); resize(); }
     else if (key === 'cuaca') weather.mode = value as WeatherMode;
     else if (key === 'kamera') { player.setView(value as View); return; }
     else if (key === 'karakter') { U.uView.value = Math.max(0, CHAR_VIEWS.indexOf(value)); crowd.people.wire(U.uView.value === 1); return; }
@@ -186,7 +198,7 @@ const ui = new UI(document.querySelector('#ui')!, {
     ui.close();
     if (ui.panel) return;
     if (nearHome()) player.teleport(START.x, 11, 0.75);
-    else player.teleport(HOME.x, HOME.z - 0.6, Math.PI + 0.35);
+    else player.teleport(kampung.door.x, kampung.door.z - 1.2, Math.PI + 0.35);
   },
   async restoreSafe() {
     const { owner } = state;
@@ -250,7 +262,7 @@ function target(): Target | null {
     const cx = THREE.MathUtils.clamp(x, p.x - p.w / 2, p.x + p.w / 2), cz = THREE.MathUtils.clamp(z, p.z - p.d / 2, p.z + p.d / 2);
     consider(cx, cz, 1.7, { text: b ? 'Lihat pembangunan' : 'Bangun kontrakan di sini', go: () => ui.openPlot(i) });
   });
-  consider(HOME.x, HOME.z + 0.6, 2.6, { text: 'Masuk rumah', go: () => ui.open({ kind: 'home' }) });
+  consider(kampung.door.x, kampung.door.z, 2.6, { text: 'Masuk rumah', go: () => ui.open({ kind: 'home' }) });
   return best;
 }
 
@@ -309,38 +321,45 @@ canvas.addEventListener('pointerup', (e) => {
 type Level = 'ultra' | 'tinggi' | 'sedang' | 'rendah';
 type Choice = Level | 'otomatis';
 const LEVELS = {
-  // probe: jarak antar sisi kubus dalam frame. shadow: bayangan benda bergerak digambar tiap sekian frame, 0 berarti hanya yang diam.
-  ultra: { dpr: 1.5, samples: 4, steps: 20, fog: 0.5, mirror: 0.75, ao: 14, probe: 3, shadow: 2, map: 4096, near: 2048, far: 1, detail: 1 },
-  tinggi: { dpr: 1.25, samples: 4, steps: 12, fog: 0.35, mirror: 0.5, ao: 8, probe: 8, shadow: 3, map: 2048, near: 1536, far: 0.75, detail: 1 },
-  sedang: { dpr: 1, samples: 2, steps: 8, fog: 0.25, mirror: 0.3, ao: 0, probe: 20, shadow: 4, map: 2048, near: 1024, far: 0.5, detail: 0 },
+  // probe: jarak antar sisi kubus dalam frame, kelipatan 8. shadow: bayangan jauh digambar tiap sekian frame (genap), 0 berarti hanya saat berubah.
+  ultra: { dpr: 1.5, samples: 4, steps: 20, fog: 0.5, mirror: 0.75, ao: 14, probe: 8, shadow: 2, map: 4096, near: 2048, far: 1, detail: 1 },
+  tinggi: { dpr: 1.25, samples: 4, steps: 12, fog: 0.35, mirror: 0.5, ao: 8, probe: 8, shadow: 4, map: 2048, near: 1536, far: 0.75, detail: 1 },
+  sedang: { dpr: 1, samples: 2, steps: 8, fog: 0.25, mirror: 0.3, ao: 0, probe: 24, shadow: 8, map: 2048, near: 1024, far: 0.5, detail: 0 },
   rendah: { dpr: 0.8, samples: 0, steps: 0, fog: 0, mirror: 0, ao: 0, probe: 0, shadow: 0, map: 1024, near: 1024, far: 0.3, detail: 0 },
 };
 let tick = 0, mirrorAge = 0;
-/** Peta bayangan seluruh kampung perlu digambar ulang di gambar berikutnya. */
-let shade = true;
-let choice: Choice = 'otomatis', level: Level = 'tinggi', post: Post | null = null, slow = 0;
-/** Skala resolusi mode otomatis: diturunkan dulu sebelum kualitasnya. */
-let scale = 1, capped = false, trial: { at: number; pace: number; scale: number } | null = null;
+/** Peta bayangan seluruh kampung perlu digambar ulang di giliran berikutnya. `fresh` berarti sekarang juga, karena petanya baru dibuat. */
+let shade = true, fresh = true;
+let choice: Choice = 'otomatis', level: Level = 'tinggi', post: Post | null = null;
+/** Menjaga fps di semua tingkat grafis, lihat governor.ts. */
+const governor = new Governor();
+let rungs = ladder(4);
+/** Ukuran gambar diganti tepat sebelum menggambar, supaya layar tidak sempat kosong. */
+let refit = false;
 function setQuality(c: Choice, to: Level = c === 'otomatis' ? 'tinggi' : c) {
-  choice = c; level = to; slow = 0; scale = 1; trial = null; capped = false;
+  choice = c; level = to;
   post?.dispose();
   const q = LEVELS[level];
-  post = q.steps ? new Post(q) : null;
+  rungs = ladder(q.samples); governor.reset(rungs.length, Number(localStorage.getItem(`juragan-beban-${level}`)) || 0);
+  post = new Post(q);
   U.uDetail.value = q.detail;
   for (const [l, size] of [[sky.sun, q.map], [sky.near, q.near]] as const) if (l.shadow.mapSize.x !== size) { l.shadow.mapSize.set(size, size); l.shadow.map?.dispose(); l.shadow.map = null; }
-  shade = true;
+  fresh = true;
   resize();
 }
 function resize() {
   const q = LEVELS[level];
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr) * scale);
+  // Kanvasnya selalu penuh. Kalau perlu hanya adegannya yang mengecil, lalu ditajamkan lagi ke ukuran layar.
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
   renderer.setSize(innerWidth, innerHeight, false);
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
   fit(canvas.width, canvas.height);
 }
 function fit(w: number, h: number) {
-  post?.resize(w, h, LEVELS[level].fog);
+  const { scale, samples } = rungs[governor.rung];
+  w = Math.round(w * scale); h = Math.round(h * scale);
+  post?.resize(w, h, LEVELS[level].fog, samples);
   mirror.resize(w, h, LEVELS[level].mirror || 0.01);
   mirrorAge = 0;
 }
@@ -351,21 +370,26 @@ setQuality((localStorage.getItem('juragan-grafis') as Choice | null) ?? 'otomati
 
 function draw() {
   const q = LEVELS[level], wet = Math.max(U.uWet.value, U.uPool.value);
-  U.uReflectOn.value = post && wet > 0.03 ? 1 : 0;
-  if (q.shadow && ++tick % q.shadow === 0) shade = true;
+  if (refit) { refit = false; fit(canvas.width, canvas.height); }
+  U.uReflectOn.value = q.mirror && wet > 0.03 ? 1 : 0;
+  // Kerja berat dibagi ke empat frame bergiliran, supaya tiap frame bebannya mirip dan fps tidak naik turun:
+  // bayangan dekat di frame genap, pantulan di frame ganjil, bayangan jauh dan probe di sisanya.
+  const t = ++tick, odd = t % 2 === 1, mirrored = U.uReflectOn.value > 0, probing = q.probe > 0 && t % q.probe === (mirrored ? 2 : 3);
+  if (q.shadow && t % q.shadow < 2) shade = true;
+  const far = fresh || (shade && !probing && (mirrored ? t % 4 === 0 : odd));
   cam.updateMatrixWorld();
+  if (shelterFor !== sites.roofKey) { shelterFor = sites.roofKey; shelter.render(renderer, scene, [...fixed, ...sites.roofs]); }
   pickLamps();
   water.render(renderer);
   plants.update(cam.position, q.far, cleared, clearedCount !== (clearedCount = state.builds.length));
-  probe.render(renderer, scene, player.pos, q.probe, [...doors.labels, weather.drops, water.drops, player.figure.root]);
+  probe.render(renderer, scene, player.pos, q.probe > 0, probing, [...doors.labels, weather.drops, water.drops, player.figure.root, ...crowd.people.distant]);
   // Pantulan digambar dua frame sekali. Letaknya tetap pas karena matriksnya ikut disimpan sampai gambar berikutnya.
-  if (!U.uReflectOn.value) mirrorAge = 0;
-  else if (mirrorAge++ % (level === 'ultra' ? 1 : 2) === 0) mirror.render(renderer, scene, cam, [...kampung.ground, ...doors.labels, weather.drops, ...crowd.people.distant]);
+  if (!mirrored) mirrorAge = 0;
+  else if (mirrorAge++ === 0 || odd) mirror.render(renderer, scene, cam, [...kampung.ground, ...prepass.ground, ...doors.labels, weather.drops, ...crowd.people.distant]);
   // Bayangan hanya digambar di sini, saat semua benda terlihat. Probe dan pantulan di atas menyembunyikan juragan sebentar, jadi bayangannya dulu ikut hilang sekejap.
-  sky.focus(ui.panel?.kind === 'title' || fast ? null : player.pos);
-  sky.near.shadow.needsUpdate = true;
-  if (shade) { shade = false; sky.sun.shadow.needsUpdate = true; }
-  if (!post) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }
+  if (fresh || !odd) { sky.focus(ui.panel?.kind === 'title' || fast ? null : player.pos); sky.near.shadow.needsUpdate = true; }
+  if (far) { shade = fresh = false; sky.sun.shadow.needsUpdate = true; }
+  if (!post) return;
   renderer.setRenderTarget(post.scene);
   renderer.render(scene, cam);
   // Kabut paling tebal saat pagi, senja, dan hujan.
@@ -408,20 +432,11 @@ function frame(now: number) {
   // Hanya dicatat saat digambar secepat batasnya. Panel dan istirahat sengaja lebih jarang.
   const resting = gap !== LIMITS[limit];
   if (raw < 1000 && !resting) frames.push(raw);
-  // Mode otomatis menurunkan kualitas kalau komputer tidak sanggup menjaga batas fps yang dipilih. Saat digambar lebih jarang, jaraknya tidak dinilai.
-  const late = Math.max(23, gap * 1.5);
-  if (choice === 'otomatis' && gap === LIMITS[limit] && level !== 'rendah' && document.hasFocus() && raw < 250) {
-    slow = Math.max(0, slow + (raw > late ? raw : -raw * 1.5));
-    const mean = frames.slice(-60).reduce((a, b) => a + b, 0) / Math.min(60, frames.length || 1);
-    if (trial && now - trial.at > 3000) {
-      // Tidak jadi lebih cepat berarti yang membatasi layarnya (misalnya 30 Hz atau hemat baterai), jadi gambarnya dikembalikan.
-      if (mean < 38 && mean > trial.pace * 0.93) { scale = trial.scale; capped = true; resize(); }
-      trial = null; slow = 0;
-    }
-    if (capped && mean > 40) capped = false;
-    if (trial || capped || time < 6) slow = 0;
-    else if (slow > 2500 && scale > 0.75) { trial = { at: now, pace: mean, scale }; scale = 0.7; slow = 0; resize(); }
-    else if (slow > 2500) setQuality('otomatis', level === 'tinggi' ? 'sedang' : 'rendah');
+  // Kalau komputer tidak sanggup menjaga batas fps, bebannya dikurangi sedikit demi sedikit dan dikembalikan saat sudah longgar. Mode otomatis juga boleh menurunkan kualitasnya.
+  if (!resting && document.hasFocus() && raw < 250 && time > 6) {
+    const act = governor.add(raw, limit === 'hemat' ? 1000 / 30 : 1000 / 60);
+    if (act === 'habis') { if (choice === 'otomatis' && level !== 'rendah') setQuality('otomatis', level === 'tinggi' ? 'sedang' : 'rendah'); }
+    else if (act) { refit = true; localStorage.setItem(`juragan-beban-${level}`, String(governor.rung)); }
   }
   if (frames.length > 240) frames.shift();
   speed.rest = resting;
@@ -483,7 +498,8 @@ function step(dt: number, real = dt) {
   if (!title) mood.update(state, player.figure, dt);
   player.movers = [...crowd.solids(player.pos), ...commute.solids(player.pos), ...[...visitors.bodies.map((b) => b.pos), ...sites.men.filter((m) => m.y < 1)].map((p) => person(p.x, p.z))];
   player.update(dt, !ui.panel && !fast);
-  crowd.update(dt, hour, player.pos, height, weather.rain, water, cam.position, LEVELS[level].far);
+  crowd.update(dt, hour, player.pos, height, weather.rain, water, cam, LEVELS[level].far);
+  if (weather.rain > 0.02) shelter.move([...crowd.covers(cam.position), ...commute.covers(cam.position)], cam.position);
   const night = crowd.watch(hour), lead = night.patrol[1] as { x: number; z: number; rot: number } | undefined;
   if (lead) torch.set(lead.x + Math.sin(lead.rot) * 1.9, 0.75, lead.z + Math.cos(lead.rot) * 1.9, 1.5); else torch.w = 0;
   if (!title && !fast && !ui.panel) ronda.update(dt, night.post, night.patrol, ambient, crowd.greet, state.owner);
@@ -558,9 +574,14 @@ weather.settle(1, 17.35);
 ui.open({ kind: 'title', hasSave: !!saved });
 // Shader dan bayangan disiapkan di balik layar pembuka, supaya menu langsung lancar saat terlihat.
 await tahap(0.72, 'Menyalakan lampu');
+// Calon dan tukang belum ada di layar, jadi satu contoh ikut disiapkan supaya kedatangan yang pertama tidak tersendat.
+const samples = [TENANTS.male[0], CREW[0]].map((look, i) => { const ch = makeCharacter(look), { root } = ch; lampLit(ch, i + 1); root.position.set(0, 0, 8); scene.add(root); return root; });
+renderer.setRenderTarget((post as Post | null)?.scene ?? null);
 await renderer.compileAsync(scene, cam).catch(() => {});
+renderer.setRenderTarget(null);
 await tahap(0.86, 'Menata cahaya sore');
 for (let i = 0; i < 3; i++) { step(1 / 30); await tahap(0.9 + i * 0.04, 'Menata cahaya sore'); }
+for (const root of samples) { scene.remove(root); root.traverse((o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); }
 time = 0;
 step(1 / 60);
 await tahap(1, 'Siap');
@@ -569,4 +590,4 @@ renderer.setAnimationLoop(frame);
 reveal();
 
 // Pegangan untuk menguji di browser saat pengembangan, tidak ikut ke versi rilis.
-if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, commute, flag, doors, doorSpots, ambient, plants, sky, set time(v: number) { time = v; }, plotAt, scene, cam } });
+if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, commute, flag, doors, doorSpots, ambient, plants, sky, set time(v: number) { time = v; }, plotAt, scene, cam, prepass, governor } });

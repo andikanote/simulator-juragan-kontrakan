@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Collider } from './build';
 import { plantFeet, touch, type Character, type ClipName } from './character';
-import { BOUNDS, START } from './layout';
+import { BOUNDS, START, YARD } from './layout';
 import { newStamina, tickStamina } from '../sim/stamina';
 
 const RADIUS = 0.35;
@@ -114,8 +114,10 @@ export class Player {
     p.x += dx; p.z += dz;
     for (let i = 0; i < 3; i++) {
       pushOut(p, this.movers, RADIUS); pushOut(p, this.colliders, RADIUS);
-      p.x = THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
-      p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+      // Dari halaman rumah, keluarnya hanya lewat depan.
+      const yard = z > BOUNDS.z1 || (p.x > YARD.x0 + RADIUS && p.x < YARD.x1 - RADIUS);
+      p.x = z > BOUNDS.z1 ? THREE.MathUtils.clamp(p.x, YARD.x0 + RADIUS, YARD.x1 - RADIUS) : THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
+      p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, yard ? YARD.z1 : BOUNDS.z1);
     }
     if (!was && stuck()) { p.x = x; p.z = z; }
   }

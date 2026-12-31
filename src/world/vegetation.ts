@@ -275,6 +275,15 @@ export class Vegetation {
     }
   }
 
+  /** Tajuk pohon besar, supaya hujan berkurang di bawahnya. */
+  get crowns() {
+    return ['angsana', 'mangga', 'ketapang'].flatMap((name) => {
+      const k = this.kinds.get(name); if (!k) return [];
+      const g = k.meshes[0].geometry; g.computeBoundingBox(); const b = g.boundingBox!;
+      return k.plants.map((p) => ({ x: p.x, z: p.z, r: ((b.max.x - b.min.x + b.max.z - b.min.z) / 4) * 0.8 * p.s, top: p.y + b.max.y * 0.72 * p.s }));
+    });
+  }
+
   private add(name: string, x: number, z: number, s = 1, y = 0, ry = this.r() * 6.28) {
     if (!this.kinds.has(name)) this.kinds.set(name, { plants: [], meshes: [], near: name === 'palem' ? 16 : 26, far: reachOf(name) });
     this.kinds.get(name)!.plants.push({ x, z, y, s, ry, tint: new THREE.Color(0.9 + this.r() * 0.2, 0.92 + this.r() * 0.16, 0.85 + this.r() * 0.2) });
@@ -290,7 +299,7 @@ export class Vegetation {
     for (const [x, z, name, s] of [[-26, -21, 'mangga', 0.95], [-26.1, -6, 'ketapang', 0.9], [-26, 7.5, 'mangga', 0.85], [-26.2, 16.5, 'mangga', 0.95], [-16, -31, 'mangga', 0.95], [-5, -31.2, 'ketapang', 0.9], [8, -31, 'mangga', 1], [19, -31.2, 'angsana', 0.85], [25.6, -12, 'mangga', 0.85], [25.6, 3, 'ketapang', 0.85]] as const) if (!this.busy(x, z)) this.add(name, x, z, s);
     for (const [x, z, s, y] of [[-23.2, 20.9, 0.6, 0.2], [-15.05, 20.88, 0.62, 0.2], [-4.6, 20.86, 0.7, 0.2], [5.3, 20.86, 0.75, 0.2], [16.2, 20.86, 0.75, 0.2], [19.6, 20.86, 0.65, 0.2], [(ISLAND.x0 + ISLAND.x1) / 2, 5.6, 0.7, ISLAND.h], [15.4, 18.6, 0.9, 0], [-1.6, 36.5, 0.75, 0], [-12.8, 36.5, 0.75, 0]]) this.add('bugenvil', x, z, s, y);
     // Pot di teras, tepi jalur, dan depan rumah. Jaraknya sengaja tidak rata.
-    for (const [x, z] of [[-13.75, 1.7], [-13.8, 14.4], [-14.3, 14.9], [-15.6, 19.2], [-21, 15.6], [-15.9, 15.7], [-4.9, 10.7], [-4.2, -1.6], [-1.6, -1.5], [2.1, 13.9], [1.6, 15.5], [2.2, -21.3], [-2.2, 17.1], [-9, 36.55], [-9.4, 36.6], [-6, 36.55], [-5.5, 36.65], [-3.4, 36.6], [-11.6, 36.6], [WARUNG_X - 3.1, 21.1], [WARUNG_X + 2.9, 21.1], [22, 36.6], [-20.6, 36.5], [29.8, 36.6]]) this.add(`pot${Math.floor(r() * 5)}`, x, z, 0.75 + r() * 0.5);
+    for (const [x, z] of [[-13.75, 1.7], [-13.8, 14.4], [-14.3, 14.9], [-15.6, 19.2], [-21, 15.6], [-15.9, 15.7], [-4.9, 10.7], [-4.2, -1.6], [-1.6, -1.5], [2.1, 13.9], [1.6, 15.5], [2.2, -21.3], [-2.2, 17.1], [-10.95, 36.55], [-11.3, 36.7], [-6, 36.55], [-5.5, 36.65], [-3.4, 36.6], [-11.6, 36.6], [WARUNG_X - 3.1, 21.1], [WARUNG_X + 2.9, 21.1], [22, 36.6], [-20.6, 36.5], [29.8, 36.6]]) this.add(`pot${Math.floor(r() * 5)}`, x, z, 0.75 + r() * 0.5);
     for (let i = 0; i < 9; i++) this.add(`pot${i % 5}`, ROW.front + 0.35, ROW.top - 0.45 - Math.floor(i / 3) * 4 - (i % 3) * 0.2 - 3.1, 0.5 + r() * 0.2, 0.14);
     // Semak sepanjang tembok, pagar hidup di belakang Blok B, dan bak tanaman depan.
     const row = (x0: number, z0: number, x1: number, z1: number, gap: number, s: number, y = 0.05) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / gap); for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n + (r() - 0.5) * 0.25, z = z0 + ((z1 - z0) * i) / n + (r() - 0.5) * 0.25; if (Math.hypot(x + 22.4, z - 8) > 1.3 && !(z > 18 && z < 20 && Math.abs(x) < 7.5)) this.add('semak', x, z, s * (0.8 + r() * 0.45), y); } };

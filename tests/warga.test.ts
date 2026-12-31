@@ -6,6 +6,8 @@ import { fillRooms, isHome, newGame } from '../src/sim/sim';
 import { doorWay, legs, rideOf, slotAt, type Ride } from '../src/world/commute';
 import { Greetings, lines, salam, type Talker } from '../src/world/greet';
 import { BEDS, BIKES, CARS, IN_X, OUT_X, PLOTS, POS, height, spotsOn } from '../src/world/layout';
+import { CHATS, stroll } from '../src/world/crowd';
+import { BLOCKS, hits } from '../src/world/nav';
 import type { Ambient } from '../src/world/audio';
 import { Ronda, TALKS, clipOf, voiced } from '../src/world/ronda';
 import { Track } from '../src/world/track';
@@ -113,5 +115,18 @@ describe('suara ronda', () => {
     expect(list.filter((x) => x.kind === 'vokal').length).toBe(3); expect(list.filter((x) => x.kind === 'sengau').length).toBe(2);
     list.forEach((x, i) => { if (i) expect(x.at).toBeCloseTo(list[i - 1].at + list[i - 1].length); });
     expect(lengthOf('Semalam ada yang di atap.')).toBeGreaterThan(1.2); expect(lengthOf('Semalam ada yang di atap.')).toBeLessThan(3); expect(lengthOf('')).toBe(0);
+  });
+});
+
+describe('warga yang ngobrol', () => {
+  it('berdiri di luar jalan dan jalur datangnya tidak menembus bangunan', () => {
+    for (const c of CHATS) for (const x of [-46, 46]) for (const s of [-0.55, 0.55]) {
+      const spot = { x: c.x + s, z: c.z }, way = [{ x, z: 22.75 }, ...stroll({ x, z: 22.75 }, spot, c.via)], name = `${c.x} dari ${x}`;
+      expect(way.at(-1), name).toEqual(spot);
+      // Gerbang masuk dan keluar tidak boleh terhalang.
+      expect(Math.min(Math.abs(spot.x - IN_X), Math.abs(spot.x - OUT_X)), name).toBeGreaterThan(3);
+      for (const b of BLOCKS) expect(b.x0 < spot.x && b.x1 > spot.x && b.z0 < spot.z && b.z1 > spot.z, name).toBe(false);
+      for (let i = 1; i < way.length; i++) for (const b of BLOCKS) expect(hits(way[i - 1], way[i], b, 0), `${name} ruas ${i}`).toBe(false);
+    }
   });
 });

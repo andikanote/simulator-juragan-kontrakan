@@ -330,7 +330,7 @@ export class UI {
         </div></div>
         <h3>Yang menghentikan percepatan</h3>${stops(s)}
         <div class="row"><button class="main" data-do="close">Lanjut main</button><button class="risky" data-do="new">Mulai dari awal</button></div>
-        <p class="soft">Model 3D gerobak bakso dan musala karya PandhuWibowo, lisensi <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, diringankan dan diubah untuk permainan ini.</p>`; }
+        <p class="soft">Model 3D gerobak bakso, musala, dan Rumah Juragan karya PandhuWibowo, lisensi <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, diringankan dan diubah untuk permainan ini.</p>`; }
       case 'broke': return `<h2>Kas masih minus</h2><p>Sudah dua bulan sejak pinjaman koperasi dan kas masih ${rupiah(s.cash)}. Jual fasilitas untuk menutupnya, atau ulangi dari akhir bulan terakhir yang aman.</p>
         <table><tbody>${s.doors.flatMap((d) => d.facilities.map((f) => `<tr><td>${d.name}</td><td>${facilities[f].name}</td><td class="num"><button data-do="sell" data-v="${d.id}:${f}">Jual ${rupiah(facilities[f].cost * economy.resaleFactor)}</button></td></tr>`)).join('')}</tbody></table>
         <div class="row"><button class="main" data-do="restore">Ulang dari bulan aman</button></div>`;

@@ -73,11 +73,15 @@ export const drainCovered = (x: number) => (x > LOT.x0 && x < LOT.x1 + 0.2) || M
 export function height(z: number, x = 99): number {
   if (z > 24.03 && z < 32.97) return Math.abs(x - ZEBRA_X) < 1.7 && ((z - 24.3) % 1.1 + 1.1) % 1.1 < 0.6 ? -0.048 : -0.06;
   if (Math.abs(z - 23.9) < 0.125 || Math.abs(z - 33.1) < 0.125) return z < 30 && driveway(x) ? 0.01 : 0.05;
+  if (z > YARD.z0 && x > YARD.x0 && x < YARD.x1) return 0.076;
   if (z > 20.3) return z > DRAIN.z0 && z < DRAIN.z1 && Math.abs(x) < 60 ? (drainCovered(x) ? 0.045 : DRAIN.y) : 0.02;
   if (terraces.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1)) return 0.14;
   if (PLOTS.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2)) return 0.05;
   return BEDS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)?.h ?? 0;
 }
+/** Halaman Rumah Juragan, dari pelat selokan sampai dinding depannya. Satu-satunya tempat di seberang jalan yang bisa dimasuki melewati trotoar. */
+export const YARD = { x0: -10.4, x1: -3.8, z0: 36.3, z1: 41.5 };
+/** Di trotoar depan Rumah Juragan. */
 export const HOME = { x: -7.5, z: 35.4 };
 export const START = { x: -7.2, z: 14.4 };
 export const BOUNDS = { x0: -39, x1: 39, z0: -28.2, z1: 36.2 };
