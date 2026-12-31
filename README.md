@@ -94,7 +94,7 @@ Langit berganti selama 24 jam, dari kabut pagi sampai malam dengan lampu 2700K. 
 
 Warga menyapu, menyiram tanaman, belanja di warung, mendorong gerobak, dan mengobrol di pos ronda. Anak-anak main bola, penyewa berangkat pagi lalu pulang sore, dan kucing berkeliaran.
 
-Penyewa keluar masuk dengan jalan kaki, motor, atau mobil, dan saling menyapa saat berpapasan. Mulai jam 8 malam warga berjaga di pos ronda, dan dari jam 9 dua peronda berkeliling membawa senter dan kentongan. Obrolan dan kentongannya terdengar kalau pemain dekat.
+Penyewa keluar masuk dengan jalan kaki, motor, atau mobil, dan saling menyapa saat berpapasan. Mulai jam 8 malam warga berjaga di pos ronda, dan dari jam 9 dua peronda berkeliling membawa senter dan kentongan. Obrolan dan kentongannya terdengar kalau pemain dekat. Suara obrolan ini, dan suara juragan serta penyewa saat melihat kamar, wawancara, dan menagih, dibuat dengan [ElevenLabs](https://elevenlabs.io).
 
 Kendaraan di dalam kompleks berjalan satu arah: masuk di kiri, memutar di belakang, lalu keluar di kanan. Palang gerbang terangkat sendiri saat ada orang atau truk yang mendekat.
 
@@ -188,6 +188,7 @@ docs/      Gambar untuk README ini
 | Lokasi ekspansi | [locations.json](src/data/locations.json) |
 | Sifat penyewa | [tenants.json](src/data/tenants.json) |
 | Percakapan dan data diri | [profiles.json](src/data/profiles.json) |
+| Obrolan warga yang ronda | [ronda.json](src/world/ronda.json) |
 
 ### Karakter
 
@@ -221,6 +222,8 @@ Selama dunia 3D disiapkan, `index.html` menampilkan gambar sampul `public/loadin
 - Tombol **Goodhand** berisi alat tester: tambah kas, selesaikan bangunan, bangun semua lahan, naikkan semua bangunan ke tingkat teratas, dan isi semua kamar. Tombolnya muncul di mode pengembangan, dan di versi rilis kalau alamatnya ditambah `?debug`.
 - Denah ada di `src/world/layout.ts`. Kalau ada bangunan besar yang dipindah, perbarui juga `BLOCKS` dan `NODES` di `src/world/nav.ts`, lalu jalankan `tests/denah.test.ts`.
 - Lintasan kendaraan penyewa ada di `legs()` pada `src/world/commute.ts`. `tests/warga.test.ts` memeriksa bahwa lintasannya searah panah dan tidak menyentuh bangunan.
+- Rekaman obrolan ronda ada di `public/suara/ronda`, satu berkas per kalimat, misalnya `kopi-1.mp3`. Kalau kalimatnya diganti di `ronda.json`, rekamannya dan angka `sec` (lamanya dalam detik) ikut diganti. Obrolan tanpa `sec` belum direkam dan belum muncul di game. Obrolan dengan `nama` menyebut nama itu di rekamannya, jadi hanya muncul kalau nama pemiliknya sama. Suaranya dibuat di paket gratis ElevenLabs, jadi tidak boleh dipakai komersial dan perlu mencantumkan elevenlabs.io.
+- Suara juragan dan penyewa ada di `public/suara/dialog`, satu berkas per suara. Rekaman penyewa pria dan wanita masing-masing punya versi `-berat` dan `-ringan` (nadanya diubah dengan ffmpeg `rubberband`), dan `voiceOf` di `src/world/dialog.ts` membagikannya menurut nama supaya tiap penyewa terdengar berbeda. Kalau rekaman aslinya diganti, kedua versinya ikut dibuat ulang. Letak tiap kalimatnya ada di `src/world/dialog.json`. Nama, alamat, dan angka rupiah hanya muncul di teks, karena berubah di tiap permainan.
 - Rumus genangan di `src/world/splash.ts` harus sama dengan yang di `src/world/materials.ts`.
 - Perabot hanya ditagih ke penyewa yang mengambil paket dengan perabot. Dinding, lantai, dan ruangan menaikkan harga dasar.
 

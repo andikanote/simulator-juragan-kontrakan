@@ -34,6 +34,8 @@ export class Visitors {
   /** Calon baru saja selesai melihat kamar. */
   onViewed?: (id: number) => void;
   onStep?: Step;
+  /** Calon mengucapkan sesuatu di luar wawancara. */
+  onSay?: (id: number, text: string, at: { x: number; z: number }) => void;
 
   constructor(private scene: THREE.Scene, private colliders: Collider[], private height: (z: number, x?: number) => number) {}
 
@@ -82,7 +84,7 @@ export class Visitors {
   private player: Collider[] = [];
   private turn(b: Body, to: number, dt: number) { b.facing += Math.atan2(Math.sin(to - b.facing), Math.cos(to - b.facing)) * Math.min(1, dt * 9); }
   private face(b: Body, p: P, dt: number) { this.turn(b, Math.atan2(p.x - b.pos.x, p.z - b.pos.z), dt); }
-  private say(b: Body, text: string, time = 3) { b.bubble = text; b.bubbleFor = time; b.ch.face.say(text); }
+  private say(b: Body, text: string, time = 3) { b.bubble = text; b.bubbleFor = time; b.ch.face.say(text); this.onSay?.(b.id, text, b.pos); }
 
   /** `talking` adalah calon yang sedang diajak bicara, `clip` gerakannya saat itu. */
   update(dt: number, s: GameState, player: P, talking: number, clip: ClipName) {
@@ -95,7 +97,7 @@ export class Visitors {
       let still: ClipName = 'diam';
       if ((!a || !sim.isAround(s, a)) && !b.leaving) {
         b.leaving = !a && spot && sim.getDoor(s, b.doorId).lease?.tenant.name === b.name ? 'masuk' : 'pulang';
-        if (!a && b.leaving === 'pulang') this.say(b, b.was === 'cari' ? 'Ya sudah, juragannya tidak ada. Saya pulang saja.' : b.was === 'lihat' ? 'Harganya belum cocok buat saya. Permisi.' : 'Permisi, {juragan}.', 4.5);
+        if (!a && b.leaving === 'pulang') this.say(b, b.was === 'cari' ? 'Ya sudah, juragannya tidak ada. Saya pulang saja.' : b.was === 'lihat' ? 'Harganya belum cocok buat saya. Permisi.' : 'Baik, {juragan}. Terima kasih waktunya.', 4.5);
       }
       if (a) b.was = a.stage;
       if (b.leaving === 'masuk' && spot) {

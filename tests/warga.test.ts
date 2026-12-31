@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import tenantData from '../src/data/tenants.json';
 import { OLD_ROW, PLOT_INFO } from '../src/sim/build';
@@ -5,6 +6,8 @@ import { fillRooms, isHome, newGame } from '../src/sim/sim';
 import { doorWay, legs, rideOf, slotAt, type Ride } from '../src/world/commute';
 import { Greetings, lines, salam, type Talker } from '../src/world/greet';
 import { BEDS, BIKES, CARS, IN_X, OUT_X, PLOTS, POS, height, spotsOn } from '../src/world/layout';
+import type { Ambient } from '../src/world/audio';
+import { Ronda, TALKS, clipOf, voiced } from '../src/world/ronda';
 import { Track } from '../src/world/track';
 import { lengthOf, sounds } from '../src/world/voice';
 
@@ -78,6 +81,33 @@ describe('sapaan', () => {
 });
 
 describe('suara ronda', () => {
+  const orang = (...who: string[]) => who.map((w, i) => ({ who: w as never, x: i, y: 0, z: 0 }));
+  const dengar = (seconds: number, post: ReturnType<typeof orang>, patrol: ReturnType<typeof orang>, owner = 'Andika') => {
+    const said: { at: number; name: string }[] = [], greet = new Greetings(), ronda = new Ronda();
+    let t = 0;
+    const sound = { load: () => {}, line: (name: string) => said.push({ at: t, name }), kentong: () => {} } as unknown as Ambient;
+    for (; t < seconds; t += 0.1) { greet.update(0.1, 22, []); ronda.update(0.1, post, patrol, sound, greet, owner); }
+    return said;
+  };
+  it('rekaman dan angka lamanya cocok, dan pembicaranya memang ada di tempat itu', () => {
+    for (const [tempat, siapa] of [['pos', ['dimas', 'udin', 'rini', 'tomo']], ['keliling', ['jali', 'ipul']]] as const) for (const t of TALKS[tempat]) t.lines.forEach((l, i) => {
+      expect(existsSync(`public/suara/${clipOf(t, i)}.mp3`), clipOf(t, i)).toBe(!!l.sec); expect(siapa).toContain(l.who); if (l.sec) expect(l.sec).toBeGreaterThan(0.4); expect(!!t.nama && !l.sec).toBe(false);
+    });
+  });
+  const isi = (list: typeof TALKS.pos, owner = 'Andika') => list.filter((t) => voiced(t, owner)).flatMap((t) => t.lines.map((l, i) => ({ name: clipOf(t, i), sec: l.sec!, i })));
+  it('semua obrolan yang sudah direkam kebagian giliran, urut, dan tidak saling menimpa', () => {
+    const said = dengar(1200, orang('dimas', 'udin', 'rini', 'tomo'), []), all = isi(TALKS.pos);
+    expect(new Set(said.map((s) => s.name)).size).toBe(all.length);
+    said.forEach((s, k) => { const l = all.find((x) => x.name === s.name)!, next = said[k + 1]; if (l.i) expect(said[k - 1].name).toBe(s.name.replace(/\d+$/, String(l.i))); if (next) expect(next.at - s.at).toBeGreaterThanOrEqual(l.sec); });
+  });
+  it('lewat jam satu hanya obrolan dua orang yang masih jaga', () => {
+    const berdua = isi(TALKS.pos.filter((t) => t.lines.every((l) => l.who === 'dimas' || l.who === 'udin'))).map((l) => l.name);
+    expect([...new Set(dengar(900, orang('dimas', 'udin'), []).map((s) => s.name))].sort()).toEqual([...berdua].sort()); expect(dengar(60, orang('dimas'), orang('jali'))).toEqual([]);
+  });
+  it('rekaman yang menyebut Pak Andika hanya terdengar kalau pemiliknya Andika', () => {
+    const post = orang('dimas', 'udin', 'rini', 'tomo'), ada = (owner: string) => dengar(600, post, [], owner).some((s) => s.name.startsWith('ronda/mampir'));
+    expect(ada('Andika')).toBe(true); expect(ada('Bu Rina')).toBe(false); expect(dengar(60, post, [], 'Bu Rina').length).toBeGreaterThan(0);
+  });
   it('kalimat diurai jadi bunyi berurutan sepanjang wajarnya orang bicara', () => {
     const list = sounds('Aman, Pak.');
     expect(list.filter((x) => x.kind === 'vokal').length).toBe(3); expect(list.filter((x) => x.kind === 'sengau').length).toBe(2);

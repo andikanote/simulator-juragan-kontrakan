@@ -91,6 +91,9 @@ body:has(.frozen) canvas#scene { filter: blur(6px) saturate(.75); transform: sca
 
 /* ---------- Menu ---------- */
 .shade { position: absolute; inset: 0; background: #171b2873; display: grid; place-items: center; padding: 24px; pointer-events: auto; }
+.ask { z-index: 2; } .ask .panel { width: min(440px, 100%); } .ask .panel h2 { margin-right: 0; }
+.ask dl { margin: 16px 0 0; background: var(--field); border-radius: 18px; padding: 6px 18px; } .ask dl div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; } .ask dt { color: var(--soft); } .ask dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ask .row { margin-top: 20px; } .ask .row button { flex: 1; padding: 13px 20px; white-space: nowrap; }
 .panel { width: min(640px, 100%); max-height: 100%; overflow: auto; background: var(--card); border-radius: 28px; box-shadow: 0 24px 60px #10142059; padding: 28px 32px 30px; position: relative; scrollbar-width: thin; scrollbar-color: #cfc8ba transparent; }
 .panel:focus { outline: none; }
 .panel.wide { width: min(940px, 100%); }

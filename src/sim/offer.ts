@@ -41,7 +41,7 @@ const LEAVE: Record<string, string> = {
 export function answerOffer(s: GameState, a: Applicant, door: Door, furnished: boolean, roll: number): 'setuju' | 'nawar' | 'tolak' {
   const price = askingPrice(door, furnished), factors = weigh(s, a, door, furnished), t = a.tenant;
   const chance = interest(factors) - (a.deal ? 0.2 : 0);
-  a.lines.push({ who: 'juned', text: furnished ? `Saya tawarkan lengkap dengan perabotnya, ${rupiah(price)} sebulan. Bagaimana?` : `Saya tawarkan kosongan, ${rupiah(price)} sebulan. Perabot bawa sendiri ya. Bagaimana?` });
+  a.lines.push({ who: 'juned', text: furnished ? `Nah, begini. Saya tawarkan lengkap dengan perabotnya, ${rupiah(price)} sebulan. Bagaimana?` : `Nah, begini. Saya tawarkan kosongan, ${rupiah(price)} sebulan. Perabot bawa sendiri ya. Bagaimana?` });
   const again = a.tries++ > 0, was = a.deal;
   a.deal = null; a.countered = false;
   if (roll < chance) {

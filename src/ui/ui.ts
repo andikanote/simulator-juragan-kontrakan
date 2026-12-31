@@ -77,8 +77,6 @@ function fpsText(f: Fps) {
 
 export class UI {
   panel: Panel | null = null;
-  /** Kapan kalimat terakhir diucapkan, untuk gerakan karakter. */
-  spokeAt = -1e9;
   private spoken = 0;
   private queue: Panel[] = [];
   private hud: Record<string, HTMLElement> = {};
@@ -290,7 +288,7 @@ export class UI {
       if (log) log.scrollTop = log.scrollHeight;
       if (a.lines.length !== this.spoken) {
         this.layer.querySelectorAll<HTMLElement>('.now > *').forEach((el, i) => { el.style.animationDelay = `${i * 0.35}s`; el.classList.add('new'); });
-        this.spoken = a.lines.length; this.spokeAt = performance.now();
+        this.spoken = a.lines.length;
       }
       this.layer.querySelector<HTMLElement>('.chat')!.focus({ preventScroll: true });
       return;
@@ -347,6 +345,25 @@ export class UI {
     if (pct) pct.textContent = `${Math.round(d.priceFactor * 100)}% dari harga wajar`;
   }
 
+  /** Peringatan sebelum simpanan ditimpa, di atas layar yang sedang terbuka. Belum ada yang dihapus di sini. */
+  private askNew(s: GameState) {
+    const from = document.activeElement as HTMLElement | null, box = document.createElement('div'), rented = s.doors.filter((d) => d.lease).length;
+    box.className = 'shade ask';
+    box.innerHTML = this.n(`<section class="panel" role="alertdialog" aria-modal="true" aria-labelledby="asktitle" aria-describedby="asktext" tabindex="-1">
+      <h2 id="asktitle">Mulai dari awal?</h2><p id="asktext">Simpanan yang sekarang akan hilang dan tidak bisa dikembalikan.</p>
+      <dl><div><dt>Tanggal</dt><dd>${sim.dateText(s.day)}</dd></div><div><dt>Kas</dt><dd>${rupiah(s.cash)}</dd></div><div><dt>Pintu terisi</dt><dd>${rented} dari ${s.doors.length}</dd></div></dl>
+      <div class="row"><button class="main" data-stay>Batal</button><button class="risky" data-do="new" data-v="yakin">Ya, mulai baru</button></div></section>`);
+    const stay = () => { box.remove(); from?.focus(); }, buttons = [...box.querySelectorAll('button')];
+    box.addEventListener('click', (e) => { if (e.target === box || (e.target as HTMLElement).closest('[data-stay]')) stay(); });
+    // Tombol keyboard berhenti di sini, supaya Esc tidak ikut menutup menu di belakangnya.
+    box.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.code === 'Escape') { e.preventDefault(); stay(); }
+      else if (e.code === 'Tab') { e.preventDefault(); buttons[document.activeElement === buttons[0] ? 1 : 0].focus(); }
+    });
+    this.layer.append(box);
+    buttons[0].focus();
+  }
   private begin(fresh: boolean, owner?: string) { this.panel = null; this.layer.innerHTML = ''; this.host.start(fresh, owner); }
   /** Nama dari layar judul. Tanpa nama yang layak, permainan tidak dimulai. */
   private named() {
@@ -366,7 +383,7 @@ export class UI {
     switch (name) {
       case 'close': return this.close();
       case 'continue': case 'new':
-        if (name === 'new' && ((p?.kind === 'title' && p.hasSave) || p?.kind === 'settings') && !confirm('Mulai dari awal? Simpanan yang sekarang akan hilang.')) return;
+        if (name === 'new' && ((p?.kind === 'title' && p.hasSave) || p?.kind === 'settings') && v !== 'yakin') return this.askNew(s);
         this.queue = [];
         // Permainan baru selalu menanyakan nama. Simpanan lama yang belum punya nama ditanya sekali.
         if (name === 'new' || !s.owner) return this.open({ kind: 'title', hasSave: p?.kind === 'settings' || (p?.kind === 'title' && p.hasSave), naming: name });

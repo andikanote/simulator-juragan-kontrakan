@@ -1,5 +1,5 @@
-// Suara lingkungan, semuanya dibangkitkan langsung di browser tanpa berkas rekaman.
-import { knock, lengthOf, speak } from './voice';
+// Suara lingkungan dibangkitkan langsung di browser. Yang memakai rekaman hanya obrolan ronda dan obrolan dengan calon penyewa, dari `public/suara`.
+import { knock } from './voice';
 type Loop = { gain: GainNode; filter: BiquadFilterNode };
 export interface Ambience { hour: number; rain: number; wind: number; night: number; /** Jarak ke tengah jalan raya dalam meter. */ road: number; wet: number; /** Telinga pemain dan arah kanannya. */ ear?: { x: number; z: number; rx: number; rz: number }; /** Kendaraan bergerak terdekat di dalam kompleks. */ engine?: { x: number; z: number; speed: number; car: boolean } | null }
 
@@ -112,10 +112,48 @@ export class Ambient {
     const p = this.ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.out);
     return { node: p, k };
   }
-  /** Orang bicara di satu tempat, `wait` detik lagi. Mengembalikan lamanya walau terlalu jauh untuk terdengar. */
-  voice(text: string, x: number, z: number, wait: number, pitch: number): number {
-    const s = this.spot(x, z, 30);
-    return s ? speak(this.ctx!, s.node, this.white, text, this.ctx!.currentTime + 0.03 + wait, pitch, 0.26 * s.k) : lengthOf(text);
+  /** Rekaman yang sudah diminta. `null` berarti belum siap atau gagal dimuat. */
+  private clips = new Map<string, AudioBuffer | null>();
+  /** Ambil rekaman sebelum gilirannya diputar. Aman dipanggil berulang. */
+  load(names: string[]) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const name of names) {
+      if (this.clips.has(name)) continue;
+      this.clips.set(name, null);
+      fetch(`/suara/${name}.mp3`).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)).then((b) => this.clips.set(name, b)).catch(() => {});
+    }
+  }
+  /** Lepaskan rekaman berawalan `prefix` yang tidak dipakai lagi, supaya memorinya kosong. */
+  drop(prefix: string, keep: string[]) { for (const [name, clip] of this.clips) if (clip && name.startsWith(prefix) && !keep.includes(name)) this.clips.delete(name); }
+  /** Putar satu kalimat rekaman di satu tempat. Diam kalau rekamannya belum siap. */
+  line(name: string, x: number, z: number) {
+    const clip = this.clips.get(name);
+    const s = clip && this.spot(x, z, 30);
+    if (!s) return;
+    const src = this.ctx!.createBufferSource(), g = this.ctx!.createGain();
+    src.buffer = clip; g.gain.value = 0.95 * s.k; src.connect(g).connect(s.node); src.start();
+  }
+  /** Potongan rekaman yang diucapkan di satu tempat. Ikut berhenti kalau pemain mulai mengobrol. */
+  sayAt(name: string, from: number, length: number, rate: number, x: number, z: number) {
+    const clip = this.clips.get(name), s = clip && this.spot(x, z, 22);
+    if (!s) return;
+    this.say(name, from, length, rate, 0, 1.1 * s.k, s.node);
+  }
+  private speech: { src: AudioBufferSourceNode; g: GainNode }[] = [];
+  /** Ucapkan potongan rekaman `wait` detik lagi, tepat di depan pemain. Diam kalau rekamannya belum siap. */
+  say(name: string, from: number, length: number, rate: number, wait: number, loud = 0.9, to: AudioNode = this.out) {
+    const ctx = this.ctx, clip = this.clips.get(name);
+    if (!clip || ctx?.state !== 'running') return;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), one = { src, g };
+    src.buffer = clip; src.playbackRate.value = rate; g.gain.value = loud; src.connect(g).connect(to);
+    src.start(ctx.currentTime + wait, from, length); this.speech.push(one);
+    src.onended = () => { this.speech = this.speech.filter((x) => x !== one); };
+  }
+  /** Hentikan ucapan yang sedang atau akan diputar, misalnya saat pemain langsung bertanya lagi. */
+  hush() {
+    for (const { src, g } of this.speech) { const t = this.ctx!.currentTime; g.gain.setTargetAtTime(0, t, 0.03); src.stop(t + 0.15); }
+    this.speech = [];
   }
   /** Satu ketukan kentongan. Terdengar lebih jauh daripada orang bicara. */
   kentong(x: number, z: number, wait: number) {

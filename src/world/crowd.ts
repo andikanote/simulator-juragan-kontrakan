@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, bike, boxGeo, guard, paint, person, type Collider } from './build';
 import { GORENGAN_X, POS, STREET, WARUNG_X, ZEBRA_X } from './layout';
+import type { Watcher } from './ronda';
 import { Greetings, type Talker } from './greet';
 import { Cats, People, type Act, type Body, type Person, type Prop } from './people';
 import type { Splash } from './splash';
@@ -95,7 +96,9 @@ export class Crowd {
   /** Yang sedang ronda: duduk di pos, dan yang keliling. */
   watch(hour: number) {
     const on = hour >= 20 || hour < 4.5, p = (w: Walker) => ({ x: w.me.x, y: w.loop === 'sit' ? w.me.y - 0.35 : w.me.y, z: w.me.z });
-    return { post: on ? this.walkers.slice(46, 50).filter((w) => w.shown).map(p) : [], patrol: on ? this.walkers.slice(NEAR).filter((w) => w.shown).map((w) => ({ ...p(w), rot: w.me.rot })) : [] };
+    // Nama mengikuti urutan orangnya, supaya suara tiap orang di obrolan ronda selalu sama.
+    const at = (from: number, names: Watcher[]) => (on ? names.flatMap((who, k) => { const w = this.walkers[from + k]; return w.shown ? [{ ...p(w), who, rot: w.me.rot }] : []; }) : []);
+    return { post: at(46, ['dimas', 'udin', 'rini', 'tomo']), patrol: at(NEAR, ['jali', 'ipul']) };
   }
   /** Jarak ke kendaraan terdekat di depan, untuk truk material. */
   gapAhead(x: number, z: number, dir: number) { return Math.min(99, ...this.vehicles.filter((v) => v.active && Math.abs(v.z - z) < 1.5 && (v.x - x) * dir > 0).map((v) => Math.abs(v.x - x) - v.len / 2), ...this.traffic.filter((v) => Math.abs(v.z - z) < 1.5 && (v.x - x) * dir > 0.1).map((v) => Math.abs(v.x - x) - v.half)); }
@@ -199,7 +202,7 @@ export class Crowd {
     // Penjual keliling mendorong gerobak
     if (i < 42) return W({ scale: 1, speed: 0.62, act: 'dorong', body: 'bapak', cart: i - 40 < 0 ? undefined : i - 40, path: i === 39 ? [[-44, 34.9], [44, 34.9]] : i === 40 ? [[-34, 34.4], [30, 34.4]] : [[-9.3, 16.4], [-9.3, -19.5], [-4, -22.6], [7, -22.4]], loop: 'pingpong', ...(i === 39 ? { act: 'jalan' as Act, speed: 1.1 } : {}) });
     if (i < 46) return W({ path: [[[-3.5, -20.6], [-2.7, -20.6], [5, 15.8], [5, 16.6]][i - 42] as [number, number]], loop: 'stand', rot: [Math.PI / 2, -Math.PI / 2, 0, Math.PI][i - 42], act: 'bicara', hours: [[7, 11.5], [15, 22]] });
-    if (i < 50) return W({ path: [[POS.x - 0.6 + ((i - 46) % 2) * 1.1, POS.z + (i < 48 ? -0.95 : 0.95)]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', hours: i < 48 ? [[8, 12], [15.5, 24], [0, 4.5]] : [[8, 12], [15.5, 24], [0, 1]] });
+    if (i < 50) return W({ path: [[POS.x - 0.6 + ((i - 46) % 2) * 1.1, POS.z + (i < 48 ? -0.95 : 0.95)]], loop: 'sit', seat: 0.38, rot: i < 48 ? 0 : Math.PI, act: 'duduk', body: (['pemuda', 'bapak', 'mbak', 'sarung'] as Body[])[i - 46], hours: i < 48 ? [[8, 12], [15.5, 24], [0, 4.5]] : [[8, 12], [15.5, 24], [0, 1]] });
     // Menyapu halaman pagi dan sore, menyiram tanaman, dan penjual gorengan
     if (i < 53) return W({ speed: 0.16, act: 'sapu', prop: 'sapu', body: (['mbak', 'bapak', 'hijab'] as Body[])[i - 50], path: ([[[-13.8, 13], [-13.8, 3]], [[-5.2, 35.7], [-2.6, 35.7]], [[7, -22], [3, -22]]] as [number, number][][])[i - 50], loop: 'pingpong', hours: [[5.4, 9], [16, 18.2]], dry: true });
     if (i < 55) return W({ path: [[[-13.55, 2.2], [-8.75, 4.4]][i - 53] as [number, number]], loop: 'stand', rot: i === 53 ? -Math.PI / 2 : Math.PI / 2, act: 'siram', prop: 'gembor', body: i === 53 ? 'sarung' : 'hijab', hours: [[6, 9], [16, 18.2]], dry: true });

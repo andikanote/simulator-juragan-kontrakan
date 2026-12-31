@@ -5,12 +5,13 @@ import { person } from './world/build';
 import { isWoman } from './sim/interview';
 import { Commute } from './world/commute';
 import { Flag } from './world/flag';
+import { Dialog, fileOf, speakAt, voiceOf, type Turn } from './world/dialog';
 import { Ronda } from './world/ronda';
 import { DESIGNS, PHASES, PLOT_INFO, activeBuild, buildOn, phaseAt, progress } from './sim/build';
 import * as kontrakin from './sim/kontrakin';
 import * as sim from './sim/sim';
 import { callName, withName } from './sim/owner';
-import type { GameState } from './sim/types';
+import type { GameState, Tenant } from './sim/types';
 import { UI } from './ui/ui';
 import { Crowd } from './world/crowd';
 import { DoorViews } from './world/doors';
@@ -76,9 +77,13 @@ const visitors = new Visitors(scene, kampung.colliders, height);
 visitors.onStep = (...a) => water.foot(...a);
 const sites = new Sites(scene, kampung.mats, kampung.colliders);
 sites.onStep = visitors.onStep;
+// Yang sudah ditolak masih pamit, jadi penyewanya diingat sampai dia pergi.
+const guests = new Map<number, Tenant>();
+// Selama juragan mengobrol, calon lain cukup terlihat tulisannya supaya suaranya tidak bertabrakan.
+visitors.onSay = (id, text, at) => { const t = guests.get(id); if (t && ui.panel?.kind !== 'visit' && !chatId()) speakAt(t, text, at, ambient); };
 const lot = new Lot(scene, kampung.colliders);
 const commute = new Commute(scene, kampung.colliders, crowd);
-const flag = new Flag(scene), ronda = new Ronda();
+const flag = new Flag(scene), ronda = new Ronda(), dialog = new Dialog();
 /** Cahaya senter orang yang keliling. */
 const torch = new THREE.Vector4(0, 0.6, 0, 0), earRight = new THREE.Vector3();
 sites.onDoors = () => doors.sync();
@@ -265,7 +270,7 @@ addEventListener('keydown', (e) => {
 let studio = 0;
 const mood = new OwnerMood(), doorHand = new THREE.Vector3();
 /** Kalimat terakhir yang sudah diucapkan karakter, supaya bibirnya bergerak sekali per kalimat. */
-let spoken = '';
+let spoken: Turn | null = null;
 let hover = -1, press = { x: 0, y: 0, t: 0 };
 /** Lahan di bawah kursor, kalau tidak terhalang bangunan. */
 function plotAt(px: number, py: number): number {
@@ -476,18 +481,26 @@ function step(dt: number, real = dt) {
   crowd.update(dt, hour, player.pos, height, weather.rain, water, cam.position, LEVELS[level].far);
   const night = crowd.watch(hour), lead = night.patrol[1] as { x: number; z: number; rot: number } | undefined;
   if (lead) torch.set(lead.x + Math.sin(lead.rot) * 1.9, 0.75, lead.z + Math.cos(lead.rot) * 1.9, 1.5); else torch.w = 0;
-  if (!title && !fast && !ui.panel) ronda.update(dt, night.post, night.patrol, ambient, crowd.greet);
+  if (!title && !fast && !ui.panel) ronda.update(dt, night.post, night.patrol, ambient, crowd.greet, state.owner);
   doors.update(state, dark);
   const chat = chatId();
-  if (title || fast) visitors.clear();
+  if (title || fast) { visitors.clear(); dialog.update(null, 0, ambient); }
   else {
-    const said = (performance.now() - ui.spokeAt) / 1000, last = chat ? state.applicants.find((a) => a.id === chat)?.lines.at(-1) : undefined;
-    const juned = said < 1.3 && !!chat, tenant = !juned && said < 4.2 && last?.who !== 'juned';
-    // Kalimat baru langsung jadi gerak bibir: Pak Juned dulu, lalu jawaban lawan bicaranya.
-    const talk = chat ? state.applicants.find((a) => a.id === chat) : undefined, mine = talk?.lines.filter((l) => l.who === 'juned').at(-1)?.text ?? '', reply = talk?.lines.filter((l) => l.who === 'tenant').at(-1)?.text ?? '';
-    if (juned && spoken !== `j${chat}${talk?.lines.length}`) { spoken = `j${chat}${talk?.lines.length}`; player.figure.face.say(withName(mine, state.owner).slice(0, 18)); }
-    if (tenant && spoken !== `t${chat}${talk?.lines.length}`) { spoken = `t${chat}${talk?.lines.length}`; visitors.body(chat)?.ch.face.say(withName(reply, state.owner).slice(0, 46)); }
-    player.acting = chat ? (juned ? 'bicara' : 'diam') : null;
+    // Giliran bicara mengikuti lamanya rekaman, dan bibirnya bergerak sekali per kalimat.
+    const talk = chat ? state.applicants.find((a) => a.id === chat) : undefined;
+    // Menagih memakai obrolan yang sama, dengan nomor minus supaya tidak tertukar dengan calon.
+    const visit = ui.panel?.kind === 'visit' ? ui.panel.visit : undefined, debtor = visit && state.doors.find((d) => d.id === visit.doorId)?.lease?.tenant;
+    for (const a of state.applicants) guests.set(a.id, a.tenant);
+    if (guests.size > 40) for (const id of guests.keys()) if (!visitors.bodies.some((b) => b.id === id)) guests.delete(id);
+    // Hanya suara yang sebentar lagi terdengar yang disimpan di memori.
+    const near = [...state.applicants.map((a) => a.tenant), ...visitors.bodies.flatMap((b) => guests.get(b.id) ?? []), ...state.doors.flatMap((d) => (d.lease?.arrears ? [d.lease.tenant] : [])), ...(debtor ? [debtor] : [])];
+    const files = near.length ? [fileOf('juragan'), ...new Set(near.map((t) => voiceOf(t).file))] : [];
+    ambient.load(files); ambient.drop('dialog/', files);
+    const turn = dialog.update(talk ? { id: talk.id, lines: talk.lines, voice: voiceOf(talk.tenant) } : visit && debtor ? { id: -visit.doorId, lines: visit.lines, voice: voiceOf(debtor) } : null, performance.now() / 1000, ambient);
+    const juned = turn?.who === 'juned', tenant = turn?.who === 'tenant';
+    if (turn && turn !== spoken) (juned ? player.figure : visitors.body(chat)?.ch)?.face.say(withName(turn.text, state.owner));
+    spoken = turn;
+    player.acting = chat || visit ? (juned ? 'bicara' : 'diam') : null;
     visitors.update(dt, state, player.pos, chat, tenant ? 'bicara' : 'diam');
     crowd.others = visitors.bodies.map((b) => b.pos);
   }

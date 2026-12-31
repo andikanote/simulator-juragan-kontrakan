@@ -1,0 +1,240 @@
+{
+  "pos": [
+    { "id": "mampir", "nama": "Andika", "lines": [
+      {"who": "udin", "text": "{juragan} tadi lewat, nggak mampir?", "sec": 2.17},
+      {"who": "dimas", "text": "Katanya nanti, Pak. Masih ada urusan kontrakan.", "sec": 3.38},
+      {"who": "udin", "text": "Sisain kopinya satu gelas buat {juragan}.", "sec": 2.56}
+    ] },
+    { "id": "jadwal", "lines": [
+      {"who": "rini", "text": "Jadwal ronda minggu depan udah ditempel di pos, ya.", "sec": 2.59},
+      {"who": "tomo", "text": "Kok nama saya ada dua kali?", "sec": 1.94},
+      {"who": "rini", "text": "Kan Pak Tomo yang minta. Katanya di rumah berisik.", "sec": 3.19},
+      {"who": "tomo", "text": "Iya, tapi jangan ditulis alasannya.", "sec": 2.56}
+    ] },
+    { "id": "bocor", "nama": "Andika", "lines": [
+      {"who": "tomo", "text": "Musim hujan begini, kontrakan {juragan} ada yang bocor nggak?", "sec": 3.34},
+      {"who": "udin", "text": "Kalau bocor pasti cepat ketahuan. Penyewanya langsung lapor.", "sec": 3.92},
+      {"who": "tomo", "text": "Bagus. Atap itu jangan ditunda. Hari ini netes, besok jadi kolam.", "sec": 5.0}
+    ] },
+    { "id": "kopi", "lines": [
+      {"who": "tomo", "text": "Kopinya jangan dihabisin sendiri dong, Din.", "sec": 3.0},
+      {"who": "udin", "text": "Lah, ini gelas pertama saya.", "sec": 2.01},
+      {"who": "rini", "text": "Pertama dari mana, Pak? Saya hitung udah tiga.", "sec": 3.6},
+      {"who": "udin", "text": "Waduh, ketahuan. Hahaha!", "sec": 2.83}
+    ] },
+    { "id": "jemuran", "lines": [
+      {"who": "rini", "text": "Jemuran saya kemarin hilang satu. Kaus kaki, sebelah doang.", "sec": 4.11},
+      {"who": "dimas", "text": "Malingnya kakinya satu, Mbak?", "sec": 1.82},
+      {"who": "udin", "text": "Paling dibawa kucing. Kemarin sandal saya juga pindah rumah.", "sec": 4.44}
+    ] },
+    { "id": "lolos", "nama": "Andika", "lines": [
+      {"who": "dimas", "text": "{juragan} kalau nerima penyewa ditanya macam-macam, ya?", "sec": 3.18},
+      {"who": "udin", "text": "Harus. Biar nggak salah orang.", "sec": 2.52},
+      {"who": "dimas", "text": "Kalau saya yang daftar, lolos nggak, Pak?", "sec": 2.37},
+      {"who": "udin", "text": "Kamu? Ditanya bangun jam berapa aja udah gugur.", "sec": 3.96}
+    ] },
+    { "id": "belanja", "lines": [
+      {"who": "rini", "text": "Cabai naik lagi. Beli seperempat aja mikir dulu.", "sec": 4.12},
+      {"who": "udin", "text": "Makanya istri saya sekarang masaknya nggak pedas.", "sec": 2.91},
+      {"who": "tomo", "text": "Bukan karena cabai, Din. Takut kamu nambah nasi.", "sec": 3.42}
+    ] },
+    { "id": "catur", "lines": [
+      {"who": "dimas", "text": "Skak, Pak!", "sec": 1.03},
+      {"who": "udin", "text": "Eh, sebentar. Kuda saya tadi di sini, kan?", "sec": 2.78},
+      {"who": "dimas", "text": "Kudanya udah mati dari tadi, Pak.", "sec": 2.63},
+      {"who": "udin", "text": "Pantesan sepi. Hahaha!", "sec": 2.3}
+    ] },
+    { "id": "tamu", "nama": "Andika", "lines": [
+      {"who": "udin", "text": "Tamu lewat jam sepuluh sekarang lapor dulu ke pos, ya.", "sec": 2.76},
+      {"who": "dimas", "text": "Kalau tamunya penyewa kontrakan {juragan}?", "sec": 2.32},
+      {"who": "udin", "text": "Sama aja. Lapor dulu, baru ditawarin kopi.", "sec": 4.29},
+      {"who": "dimas", "text": "Kopinya wajib juga, Pak?", "sec": 1.26},
+      {"who": "udin", "text": "Itu yang paling wajib.", "sec": 1.1}
+    ] },
+    { "id": "penyewa", "nama": "Andika", "lines": [
+      {"who": "rini", "text": "Penyewa {juragan} rata-rata ramah, ya. Suka nyapa duluan.", "sec": 3.58},
+      {"who": "tomo", "text": "Orang kalau betah, mukanya memang lain.", "sec": 2.72},
+      {"who": "dimas", "text": "Kalau tanggal tua, Pak?", "sec": 1.43},
+      {"who": "tomo", "text": "Nah, itu lain lagi.", "sec": 2.32}
+    ] },
+    { "id": "lembur", "lines": [
+      {"who": "dimas", "text": "Besok saya masuk pagi, Pak. Bos lagi rajin.", "sec": 3.55},
+      {"who": "udin", "text": "Terus ngapain masih duduk di sini?", "sec": 1.89},
+      {"who": "dimas", "text": "Kalau di rumah malah nggak bisa tidur.", "sec": 2.25},
+      {"who": "udin", "text": "Di sini kamu tidur terus.", "sec": 1.83}
+    ] },
+    { "id": "gorengan", "lines": [
+      {"who": "rini", "text": "Ini gorengan, masih anget. Siapa mau?", "sec": 2.77},
+      {"who": "dimas", "text": "Saya, Mbak! Bakwannya ada?", "sec": 1.95},
+      {"who": "tomo", "text": "Bakwannya tinggal satu. Yang tua duluan.", "sec": 2.71},
+      {"who": "dimas", "text": "Yah, giliran keliling aja yang muda duluan.", "sec": 3.15}
+    ] },
+    { "id": "senter", "lines": [
+      {"who": "dimas", "text": "Senter pos mati lagi, Pak.", "sec": 1.79},
+      {"who": "udin", "text": "Baterainya udah dicek?", "sec": 1.04},
+      {"who": "dimas", "text": "Udah. Ternyata nggak ada baterainya.", "sec": 2.11},
+      {"who": "udin", "text": "Oh iya, saya pinjam buat remote TV.", "sec": 2.6}
+    ] },
+    { "id": "harga", "nama": "Andika", "lines": [
+      {"who": "udin", "text": "Kira-kira {juragan} bakal naikin harga sewa nggak, ya?", "sec": 3.07},
+      {"who": "tomo", "text": "Wajar aja, asal kamarnya ikut dibagusin.", "sec": 2.74},
+      {"who": "rini", "text": "Yang penting ngomong dulu baik-baik, jangan mendadak.", "sec": 3.0},
+      {"who": "tomo", "text": "Betul. Orang keberatan itu biasanya karena kaget.", "sec": 3.24}
+    ] },
+    { "id": "atap", "lines": [
+      {"who": "dimas", "text": "Pak, semalam ada yang jalan di atap Blok B.", "sec": 2.98},
+      {"who": "udin", "text": "Maling?", "sec": 0.67},
+      {"who": "dimas", "text": "Kucing. Tapi larinya kayak orang punya utang.", "sec": 2.92},
+      {"who": "udin", "text": "Hahaha! Kirain penyewa yang nunggak.", "sec": 2.52}
+    ] },
+    { "id": "cucu", "lines": [
+      {"who": "tomo", "text": "Cucu saya sekarang udah bisa manggil kakek.", "sec": 2.59},
+      {"who": "rini", "text": "Wah, pinter. Umur berapa, Pak?", "sec": 2.6},
+      {"who": "tomo", "text": "Setahun. Tapi manggilnya ke tukang bakso.", "sec": 2.47}
+    ] },
+    { "id": "mimpi", "nama": "Andika", "lines": [
+      {"who": "dimas", "text": "Kalau punya uang banyak, Pak Udin mau ngapain?", "sec": 2.37},
+      {"who": "udin", "text": "Bikin kontrakan, kayak {juragan}. Tinggal nunggu tanggal muda.", "sec": 4.4},
+      {"who": "dimas", "text": "Kalau penyewanya nunggak?", "sec": 1.43},
+      {"who": "udin", "text": "Ya saya balik lagi ke sini. Ngopi.", "sec": 4.1}
+    ] },
+    { "id": "patungan", "lines": [
+      {"who": "rini", "text": "Kas ronda tinggal dikit. Siapa yang belum patungan?", "sec": 2.7},
+      {"who": "udin", "text": "Tomo, tuh.", "sec": 1.5},
+      {"who": "tomo", "text": "Saya bayar pakai pengalaman.", "sec": 1.91},
+      {"who": "rini", "text": "Warungnya nggak nerima pengalaman, Pak.", "sec": 2.05}
+    ] },
+    { "id": "hantu", "lines": [
+      {"who": "tomo", "text": "Dulu, jam segini, di pohon belakang suka ada yang manggil.", "sec": 4.53},
+      {"who": "dimas", "text": "Siapa, Pak?", "sec": 0.99},
+      {"who": "tomo", "text": "Istri saya. Nyuruh pulang. Hahaha!", "sec": 3.06},
+      {"who": "rini", "text": "Ya ampun, Pak Tomo. Saya udah merinding, lho.", "sec": 3.53}
+    ] },
+    { "id": "mulai", "nama": "Andika", "lines": [
+      {"who": "tomo", "text": "{juragan} itu mulainya dari kecil. Pelan-pelan, tapi telaten.", "sec": 4.07},
+      {"who": "dimas", "text": "Berarti saya juga bisa dong, Pak?", "sec": 1.94},
+      {"who": "tomo", "text": "Bisa. Mulai dari bangun pagi dulu.", "sec": 2.41}
+    ] },
+    { "id": "nyamuk", "lines": [
+      {"who": "dimas", "text": "Nyamuknya ganas banget malam ini.", "sec": 1.93},
+      {"who": "udin", "text": "Itu tandanya darah kamu manis.", "sec": 2.4},
+      {"who": "dimas", "text": "Kok Pak Udin nggak digigit?", "sec": 1.37},
+      {"who": "udin", "text": "Udah kenal lama.", "sec": 1.23}
+    ] },
+    { "id": "sampah", "lines": [
+      {"who": "rini", "text": "Sampah depan gang udah saya omongin ke warga. Jangan ditumpuk.", "sec": 3.62},
+      {"who": "tomo", "text": "Bagus. Kontrakan rapi, gangnya juga harus rapi.", "sec": 3.24},
+      {"who": "rini", "text": "Kalau bau, yang malu kita semua, Pak.", "sec": 2.49}
+    ] },
+    { "id": "sarung", "lines": [
+      {"who": "udin", "text": "Dingin amat malam ini. Kamu nggak bawa sarung?", "sec": 3.08},
+      {"who": "dimas", "text": "Bawa jaket doang, Pak.", "sec": 1.34},
+      {"who": "udin", "text": "Ronda kok nggak bawa sarung. Itu seragamnya.", "sec": 3.45},
+      {"who": "dimas", "text": "Besok saya bawa dua, Pak.", "sec": 2.41}
+    ] },
+    { "id": "kosong", "nama": "Andika", "lines": [
+      {"who": "dimas", "text": "Kalau ada kamar kosong di tempat {juragan}, kabarin saya, Pak.", "sec": 3.27},
+      {"who": "udin", "text": "Buat siapa? Kamu kan udah punya rumah.", "sec": 2.44},
+      {"who": "dimas", "text": "Teman kantor. Anaknya rapi, bayarnya juga rajin.", "sec": 3.38},
+      {"who": "udin", "text": "Suruh datang siang. Jangan malam, nanti dikira maling.", "sec": 3.81}
+    ] },
+    { "id": "hujan", "lines": [
+      {"who": "udin", "text": "Kalau hujan, rondanya tetap jalan, ya.", "sec": 2.37},
+      {"who": "dimas", "text": "Kelilingnya juga, Pak?", "sec": 1.15},
+      {"who": "udin", "text": "Keliling pakai mata aja. Dari sini kelihatan semua.", "sec": 3.37}
+    ] },
+    { "id": "tetangga", "nama": "Andika", "lines": [
+      {"who": "rini", "text": "Dulu di sini sepi. Sejak ada kontrakan {juragan}, warung saya hidup.", "sec": 4.27},
+      {"who": "tomo", "text": "Rezeki itu nular, Mbak.", "sec": 1.7},
+      {"who": "rini", "text": "Iya. Yang nular jangan utangnya aja, Pak.", "sec": 3.43}
+    ] },
+    { "id": "juragan", "lines": [
+      {"who": "udin", "text": "Kontrakan juragan makin rame aja, ya.", "sec": 2.19},
+      {"who": "tomo", "text": "Iya. Asal bayarnya jangan ikut-ikutan telat.", "sec": 2.98},
+      {"who": "udin", "text": "Wah, kalau itu urusan juragan, Pak. Saya mah urusan kopi.", "sec": 4.4}
+    ] },
+    { "id": "bola", "lines": [
+      {"who": "dimas", "text": "Semalam nonton bola nggak, Pak?", "sec": 1.38},
+      {"who": "udin", "text": "Nonton. Baru gol pertama, saya ketiduran.", "sec": 3.63},
+      {"who": "dimas", "text": "Golnya kan menit kelima, Pak.", "sec": 2.28},
+      {"who": "udin", "text": "Makanya. Tidur saya nyenyak.", "sec": 2.78}
+    ] },
+    { "id": "kunci", "nama": "Andika", "lines": [
+      {"who": "udin", "text": "Bilangin penyewa, pagar jangan lupa dikunci kalau pulang malam.", "sec": 3.61},
+      {"who": "dimas", "text": "Siap. Yang di kontrakan {juragan} udah saya kasih tahu.", "sec": 2.92},
+      {"who": "udin", "text": "Terus rumah kamu sendiri?", "sec": 1.62},
+      {"who": "dimas", "text": "Bentar, Pak. Saya pulang dulu.", "sec": 1.55}
+    ] },
+    { "id": "tidur", "lines": [
+      {"who": "udin", "text": "Mas Dimas, jangan tidur. Baru jam segini.", "sec": 3.15},
+      {"who": "dimas", "text": "Nggak tidur, Pak. Cuma meremin mata.", "sec": 3.17},
+      {"who": "udin", "text": "Meremin mata kok ngorok.", "sec": 1.93}
+    ] }
+  ],
+  "keliling": [
+    { "id": "lampu", "nama": "Andika", "lines": [
+      {"who": "ipul", "text": "Lampu kontrakan {juragan} masih ada yang nyala, Bang.", "sec": 2.71},
+      {"who": "jali", "text": "Paling lembur. Biarin, jangan diketuk.", "sec": 2.76},
+      {"who": "ipul", "text": "Kirain mau saya tanyain, ada nasi nggak.", "sec": 2.9}
+    ] },
+    { "id": "target", "lines": [
+      {"who": "jali", "text": "Satu putaran lagi, baru kita ngopi.", "sec": 2.48},
+      {"who": "ipul", "text": "Tadi juga bilangnya satu putaran lagi, Bang.", "sec": 2.41},
+      {"who": "jali", "text": "Iya, ini satu yang tadi.", "sec": 1.93}
+    ] },
+    { "id": "pagar", "lines": [
+      {"who": "jali", "text": "Pagar belakang udah dikunci, Pul?", "sec": 1.53},
+      {"who": "ipul", "text": "Udah, Bang. Dua kali malah.", "sec": 2.12},
+      {"who": "jali", "text": "Sip. Lanjut.", "sec": 1.66}
+    ] },
+    { "id": "sepatu", "nama": "Andika", "lines": [
+      {"who": "ipul", "text": "Sepatu siapa tuh, di teras kontrakan?", "sec": 2.05},
+      {"who": "jali", "text": "Biarin. Catat aja, besok kita ingetin.", "sec": 2.63},
+      {"who": "ipul", "text": "Kalau hilang, kita yang ditanya {juragan}, Bang.", "sec": 2.86},
+      {"who": "jali", "text": "Makanya jangan kamu coba.", "sec": 1.95}
+    ] },
+    { "id": "anak", "lines": [
+      {"who": "jali", "text": "Anak saya minta sepeda. Naik kelas, katanya.", "sec": 2.75},
+      {"who": "ipul", "text": "Wah, juara berapa, Bang?", "sec": 1.81},
+      {"who": "jali", "text": "Juara minta sepeda.", "sec": 1.63}
+    ] },
+    { "id": "semak", "lines": [
+      {"who": "ipul", "text": "Bang, itu apaan di semak-semak?", "sec": 2.2},
+      {"who": "jali", "text": "Senterin, coba.", "sec": 0.85},
+      {"who": "ipul", "text": "Yah, kucing lagi.", "sec": 1.66}
+    ] },
+    { "id": "gerobak", "nama": "Andika", "lines": [
+      {"who": "ipul", "text": "Enak ya, jadi {juragan}. Malam tidur, uang sewa jalan.", "sec": 4.25},
+      {"who": "jali", "text": "Enak dilihat. Genteng bocor, kunci hilang, semua nyarinya ke dia.", "sec": 4.56},
+      {"who": "ipul", "text": "Iya juga. Mending keliling.", "sec": 2.85}
+    ] },
+    { "id": "laper", "lines": [
+      {"who": "jali", "text": "Ronda, ronda! Aman, warga?", "sec": 2.2},
+      {"who": "ipul", "text": "Aman, Bang! Tapi laper.", "sec": 2.1}
+    ] },
+    { "id": "suara", "lines": [
+      {"who": "ipul", "text": "Bang, denger nggak? Ada yang ngikutin.", "sec": 1.61},
+      {"who": "jali", "text": "Itu suara sandal kamu.", "sec": 1.55},
+      {"who": "ipul", "text": "Oh. Kok serem, ya.", "sec": 1.61}
+    ] },
+    { "id": "kentong", "lines": [
+      {"who": "jali", "text": "Mukul kentongannya pelan aja. Ada yang punya bayi.", "sec": 2.74},
+      {"who": "ipul", "text": "Siap, Bang. Segini?", "sec": 1.21},
+      {"who": "jali", "text": "Itu mah ngetuk pintu.", "sec": 1.62}
+    ] },
+    { "id": "takut", "lines": [
+      {"who": "ipul", "text": "Abang nggak takut keliling malam-malam?", "sec": 1.92},
+      {"who": "jali", "text": "Takut apaan? Kan kamu yang jalan di depan.", "sec": 3.02},
+      {"who": "ipul", "text": "Lah, kok saya?", "sec": 1.23}
+    ] },
+    { "id": "baru", "lines": [
+      {"who": "jali", "text": "Kalau ada penyewa baru, kita kenalan. Biar hafal mukanya.", "sec": 3.37},
+      {"who": "ipul", "text": "Yang kemarin saya sapa malah lari, Bang.", "sec": 2.06},
+      {"who": "jali", "text": "Kamu nyapanya sambil nyenterin muka.", "sec": 2.83}
+    ] },
+    { "id": "motor", "lines": [
+      {"who": "jali", "text": "Motor siapa nih, belum dikunci stang?", "sec": 2.13},
+      {"who": "ipul", "text": "Punya anak kos depan, Bang. Nanti saya bilangin.", "sec": 2.61}
+    ] }
+  ]
+}

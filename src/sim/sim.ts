@@ -303,7 +303,7 @@ export function startVisit(s: GameState, doorId: number): Visit | null {
   return {
     doorId, score: 10 + ar.rapport + (ar.letterSent ? 12 : 0), rounds: 0, done: false,
     lines: [
-      { who: 'juned', text: `Permisi, ${lease.tenant.name}. Maaf ya, soal sewa ${door.name}.` },
+      { who: 'juned', text: `Permisi, ${lease.tenant.name}. Nah, begini, soal sewa ${door.name}.` },
       { who: 'tenant', text: excuseOf(lease).text },
     ],
   };
@@ -314,23 +314,23 @@ export function talk(s: GameState, v: Visit, approach: Approach) {
   const lease = getDoor(s, v.doorId).lease!;
   const ar = lease.arrears!;
   const { genuine } = excuseOf(lease);
-  const say = (juned: string, note: string, gain: number) => {
-    v.lines.push({ who: 'juned', text: juned }, { who: 'note', text: note });
+  const say = (juned: string, answer: string, note: string, gain: number) => {
+    v.lines.push({ who: 'juned', text: juned }, { who: 'tenant', text: answer }, { who: 'note', text: note });
     v.score = clamp(v.score + gain, 0, 100);
   };
   if (approach === 'sabar') {
-    if (genuine) say('Saya mengerti. Kita cari jalan keluarnya, ya.', 'Bahunya turun. Matanya berkaca-kaca, dan dia mulai jujur soal uangnya.', 24);
-    else say('Saya mengerti. Kita cari jalan keluarnya, ya.', 'Dia cepat-cepat mengangguk dan melirik jam.', 5);
+    if (genuine) say('Saya mengerti. Kita cari jalan keluarnya, ya.', 'Terima kasih, {juragan}. Saya sebenarnya malu, uangnya memang belum cukup.', 'Bahunya turun. Matanya berkaca-kaca, dan dia mulai jujur soal uangnya.', 24);
+    else say('Saya mengerti. Kita cari jalan keluarnya, ya.', 'Iya, {juragan}. Nanti pasti saya bayar.', 'Dia cepat-cepat mengangguk dan melirik jam.', 5);
   } else if (approach === 'tegas') {
     if (genuine) {
-      say('Janji harus ditepati. Saya butuh kepastian hari ini.', 'Dia menunduk dan diam. Tetangga sebelah ikut menengok.', 3);
+      say('Janji harus ditepati. Saya butuh kepastian hari ini.', 'Saya nggak lari, {juragan}. Saya cuma butuh waktu.', 'Dia menunduk dan diam. Tetangga sebelah ikut menengok.', 3);
       addRep(s, -1);
-    } else say('Janji harus ditepati. Saya butuh kepastian hari ini.', 'Senyumnya hilang. Dia mulai menghitung sesuatu di jarinya.', 20);
+    } else say('Janji harus ditepati. Saya butuh kepastian hari ini.', 'Eh... iya, {juragan}. Sebentar, saya hitung dulu.', 'Senyumnya hilang. Dia mulai menghitung sesuatu di jarinya.', 20);
   } else if (ar.evidenceFound) {
-    if (genuine) say('Saya lihat buktinya. Ternyata memang berat ya.', 'Dia lega karena {juragan} percaya.', 30);
-    else say('Lalu yang di depan kamar itu apa?', 'Dia menggaruk kepala. Alasannya habis.', 42);
-  } else if (genuine) say('Boleh ceritakan lebih lengkap?', 'Ceritanya runtut, dan detailnya sama walau ditanya dua kali.', 12);
-  else say('Boleh ceritakan lebih lengkap?', 'Ceritanya berubah di tengah jalan. Ada yang tidak cocok.', 12);
+    if (genuine) say('Saya lihat buktinya. Ternyata memang berat ya.', 'Benar, {juragan}. Terima kasih sudah percaya.', 'Dia lega karena {juragan} percaya.', 30);
+    else say('Lalu yang di depan kamar itu apa?', 'Eh... itu... titipan teman, {juragan}.', 'Dia menggaruk kepala. Alasannya habis.', 42);
+  } else if (genuine) say('Boleh ceritakan lebih lengkap?', 'Ceritanya panjang, {juragan}. Tapi semuanya benar, bisa dicek.', 'Ceritanya runtut, dan detailnya sama walau ditanya dua kali.', 12);
+  else say('Boleh ceritakan lebih lengkap?', 'Ya... pokoknya begitu, {juragan}. Kemarin... eh, minggu lalu, ya?', 'Ceritanya berubah di tengah jalan. Ada yang tidak cocok.', 12);
   v.rounds++;
 }
 
@@ -342,24 +342,29 @@ export function closeVisit(s: GameState, v: Visit, ask: 'lunas' | 'cicil'): stri
   const { genuine } = excuseOf(lease);
   v.done = true;
   ar.rapport = Math.round(v.score * 0.4);
-  const name = lease.tenant.name;
+  const name = lease.tenant.name, answer = (text: string) => { v.lines.push({ who: 'tenant', text }); };
+  v.lines.push({ who: 'juned', text: ask === 'lunas' ? 'Bagaimana kalau dilunasi hari ini?' : 'Kalau begitu, dicicil tiga kali saja, ya?' });
   if (ask === 'lunas') {
     const able = genuine ? 0.15 + lease.tenant.finance / 200 : 0.9;
     if (rand(s) < (v.score / 100) * able) {
       const debt = ar.debt;
       payDebt(s, door, debt);
+      answer('Ini, {juragan}. Saya lunasi sekarang, ya.');
       return `${name} masuk sebentar lalu keluar membawa amplop. ${rupiah(debt)} lunas.`;
     }
-    return `${name}: “Belum bisa sekarang, {juragan}. Beri saya waktu.”`;
+    answer('Belum bisa sekarang, {juragan}. Beri saya waktu.');
+    return `${name} belum membayar. Coba lagi besok.`;
   }
   if (rand(s) < 0.35 + v.score / 90) {
     const amount = Math.ceil(ar.debt / 3 / 1000) * 1000;
     ar.plan = { amount, left: 3, nextDay: s.day + 7 };
     payDebt(s, door, amount);
     if (door.lease?.arrears?.plan) door.lease.arrears.plan.left = 2;
+    answer('Setuju, {juragan}. Saya cicil, ya. Terima kasih.');
     return `${name} setuju mencicil. ${rupiah(amount)} dibayar sekarang, sisanya tiap 7 hari.`;
   }
-  return `${name}: “Nanti saya pikirkan dulu, {juragan}.”`;
+  answer('Nanti saya pikirkan dulu, {juragan}.');
+  return `${name} belum setuju mencicil. Coba lagi besok.`;
 }
 
 export function findEvidence(s: GameState, doorId: number): string {
