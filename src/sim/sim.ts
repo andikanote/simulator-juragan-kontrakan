@@ -9,14 +9,15 @@ import { LOCATIONS, buyBlocker, canTravel, makeDoors, terms, upfront, type PayWa
 import { DESIGNS, PHASES, PLOT_INFO, TOP_TIER, activeBuild, buildBlocker, buildCost, buildDays, buildOn, designIds, newDoors, oldRow, phaseAt, progress, upgradeBlocker, upgradeCost } from './build';
 import { closeDoor, newChat, openChats, tick, waitFor } from './kontrakin';
 import { answerOffer, budgetOf } from './offer';
+import { SHOPS, dayProfit, shopBlocker } from './usaha';
 import { FULL_SET, askingPrice, escapeChance, fairOf, isFurniture, leaseTotal, roundPrice } from './rent';
 import type {
-  Applicant, Approach, DesignId, Door, DoorStatus, EventKind, FacilityId, GameEvent, GameState, Lease, Ledger, LocationId, Tenant, TenantType,
+  Applicant, Approach, DesignId, Door, DoorStatus, EventKind, FacilityId, GameEvent, GameState, Lease, Ledger, LocationId, ShopId, Tenant, TenantType,
 } from './types';
 
 export { rupiah };
 export { addMonths, dateText, dayOfMonth, isWeekend, monthOf, weekday };
-const emptyLedger = (): Ledger => ({ rent: 0, upkeep: 0, repairs: 0, facilities: 0, property: 0, other: 0 });
+const emptyLedger = (): Ledger => ({ rent: 0, upkeep: 0, repairs: 0, facilities: 0, property: 0, other: 0, business: 0 });
 
 export function newGame(seed = Date.now() | 0): GameState {
   const s: GameState = {
@@ -84,7 +85,7 @@ export function emit(s: GameState, kind: EventKind, text: string, doorId?: numbe
 }
 function money(s: GameState, amount: number, bucket: keyof Ledger) {
   s.cash += amount;
-  s.ledger[bucket] += amount;
+  s.ledger[bucket] = (s.ledger[bucket] ?? 0) + amount;
 }
 /** Bayar kebutuhan kecil sehari-hari dari kas. */
 export const spend = (s: GameState, amount: number) => money(s, -amount, 'other');
@@ -581,10 +582,27 @@ export function advanceDay(s: GameState): GameEvent[] {
     }
   }
 
+  openShops(s);
   out.push(...tick(s));
   // Simpanan dari kalender lama bisa bertemu tanggal 1 dua kali, tapi satu bulan hanya ditutup sekali.
   if (dayOfMonth(s.day) === 1 && s.reports.at(-1)?.month !== monthOf(s.day) - 1) closeMonth(s, push);
   return out;
+}
+
+/** Beli toko di seberang jalan. Hasilnya mulai masuk besok. */
+export function buyShop(s: GameState, id: ShopId): GameEvent | null {
+  if (shopBlocker(s, id)) return null;
+  money(s, -SHOPS[id].price, 'property');
+  (s.shops ??= []).push({ id, since: s.day, last: 0, month: 0, total: 0 });
+  return emit(s, 'beli', `${SHOPS[id].name} resmi milik {juragan}. Hasilnya masuk kas setiap hari.`);
+}
+/** Hasil toko kemarin masuk kas. Tidak dicatat satu per satu supaya catatannya tidak penuh. */
+function openShops(s: GameState) {
+  for (const shop of s.shops ?? []) {
+    if (dayOfMonth(s.day) === 2) shop.month = 0;
+    shop.last = dayProfit(shop.id, s.day - 1, rand(s)); shop.month += shop.last; shop.total += shop.last;
+    money(s, shop.last, 'business');
+  }
 }
 
 type Push = (kind: EventKind, text: string, doorId?: number) => void;

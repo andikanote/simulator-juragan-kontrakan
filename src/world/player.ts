@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Collider } from './build';
 import { plantFeet, touch, type Character, type ClipName } from './character';
-import { BOUNDS, START, YARD } from './layout';
+import { BOUNDS, GARASI, MASJID, START, YARD } from './layout';
 import { newStamina, tickStamina } from '../sim/stamina';
 
 const RADIUS = 0.35;
@@ -10,6 +10,8 @@ export type Step = (x: number, y: number, z: number, dx: number, dz: number, pow
 export type View = 'biasa' | 'isometrik' | 'sinematik';
 export const VIEWS: View[] = ['biasa', 'isometrik', 'sinematik'];
 const FOV: Record<View, number> = { biasa: 55, isometrik: 24, sinematik: 36 };
+/** Tempat di seberang jalan yang bisa dimasuki melewati trotoar. */
+const ROOMS = [YARD, GARASI, { x0: MASJID.x - 3.55, x1: MASJID.x + 3.55, z1: MASJID.z + MASJID.in }];
 
 /** Pak Juned dan kameranya. */
 export class Player {
@@ -114,10 +116,10 @@ export class Player {
     p.x += dx; p.z += dz;
     for (let i = 0; i < 3; i++) {
       pushOut(p, this.movers, RADIUS); pushOut(p, this.colliders, RADIUS);
-      // Dari halaman rumah, keluarnya hanya lewat depan.
-      const yard = z > BOUNDS.z1 || (p.x > YARD.x0 + RADIUS && p.x < YARD.x1 - RADIUS);
-      p.x = z > BOUNDS.z1 ? THREE.MathUtils.clamp(p.x, YARD.x0 + RADIUS, YARD.x1 - RADIUS) : THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
-      p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, yard ? YARD.z1 : BOUNDS.z1);
+      // Dari halaman rumah, parkiran, dan musala, keluarnya hanya lewat depan.
+      const over = z > BOUNDS.z1, room = ROOMS.find((r) => (over ? x > r.x0 - 0.3 && x < r.x1 + 0.3 : p.x > r.x0 + RADIUS && p.x < r.x1 - RADIUS));
+      p.x = over && room ? THREE.MathUtils.clamp(p.x, room.x0 + RADIUS, room.x1 - RADIUS) : THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
+      p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, room ? room.z1 : BOUNDS.z1);
     }
     if (!was && stuck()) { p.x = x; p.z = z; }
   }

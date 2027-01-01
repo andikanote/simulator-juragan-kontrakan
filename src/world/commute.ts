@@ -13,7 +13,7 @@ import { Track, type Leg } from './track';
 type P = { x: number; z: number };
 export type Ride = 'motor' | 'mobil';
 export interface Resident { id: number; name: string; female: boolean; type: TenantType; home: boolean }
-interface Trip { id: number; no: number; out: boolean; stage: 'jalan' | 'siap' | 'kendara'; wait: number; walker: Walker | null; track: Track | null; s: number; v: number; pass: Set<number>; stops: [number, () => boolean][]; stuck: number }
+interface Trip { id: number; no: number; out: boolean; stage: 'jalan' | 'siap' | 'kendara'; wait: number; walker: Walker | null; track: Track | null; s: number; v: number; pass: Set<number>; stops: [number, () => boolean][]; stuck: number; /** Jeda sebelum klakson lagi. */ horn?: number }
 interface Car { kind: Ride; slot: number; color: THREE.Color; /** Penyewa pemiliknya, 0 untuk kendaraan tamu. */ owner: number; x: number; z: number; y: number; dir: number; shown: boolean; moving: boolean }
 
 const SIZE: Record<Ride, { long: number; wide: number; tall: number; lane: number; road: number }> = { motor: { long: 1.9, wide: 0.62, tall: 1.2, lane: 3.9, road: 7.5 }, mobil: { long: 3.9, wide: 1.8, tall: 1.65, lane: 3.2, road: 6.8 } };
@@ -240,16 +240,19 @@ export class Commute {
     // Titik-titik di depan sepanjang lintasan: orang selalu didahulukan, kendaraan lain menurut giliran.
     const people = [player, ...others].filter((p) => Math.abs(p.x - now.x) < 9 && Math.abs(p.z - now.z) < 9);
     const rivals = this.moving.filter((c) => { if (c === car || Math.abs(c.x - now.x) > 13 || Math.abs(c.z - now.z) > 13) return false; const o = this.trips.find((x) => x.id === c.owner), same = Math.cos(c.dir - now.dir) > 0.5; return same || !o || o.no < t.no; });
+    let owner = false; t.horn = Math.max(0, (t.horn ?? 1) - dt);
     for (let d = half; d < half + 1.2 + (t.v * t.v) / 5; d += 0.4) {
       const p = track.at(t.s + d), stop = d - half - 0.45;
       if (stop > room) break;
-      if (people.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < side)) { room = Math.min(room, stop); break; }
+      if (people.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < side)) { room = Math.min(room, stop); owner = Math.hypot(player.x - p.x, player.z - p.z) < side; break; }
       if (rivals.some((c) => { const s = SIZE[c.kind], u = Math.cos(c.dir), w = -Math.sin(c.dir), k = Math.max(-s.long / 2, Math.min(s.long / 2, (p.x - c.x) * u + (p.z - c.z) * w)); return Math.hypot(p.x - c.x - u * k, p.z - c.z - w * k) < size.wide / 2 + s.wide / 2 + 0.25; })) { room = Math.min(room, stop - 0.6); break; }
     }
     const target = Math.min(want, Math.max(0, room) * 1.6);
     t.v += THREE.MathUtils.clamp(target - t.v, -11 * dt, 2.4 * dt);
     t.v = Math.max(0, t.v);
     t.stuck = t.v < 0.05 ? t.stuck + dt : 0;
+    // Juragan yang berdiri di jalur diberi tahu dengan klakson pendek.
+    if (owner && !t.horn && (t.v > 1.2 || t.stuck > 1.2)) { t.horn = 3.5 + Math.random() * 2.5; this.crowd.onHorn(now.x, now.z, car.kind === 'motor' ? 2 : 0, false); }
     t.s += t.v * dt;
     const p = track.at(t.s);
     Object.assign(car, { x: p.x, z: p.z, dir: p.dir, y: THREE.MathUtils.damp(car.y, height(p.z, p.x), 12, dt) });

@@ -3,6 +3,8 @@ import { LOCATIONS, buyBlocker, canTravel, locationIds, makeDoors, owns, terms, 
 import { fairOf } from '../sim/rent';
 import * as sim from '../sim/sim';
 import type { GameState, LocationId } from '../sim/types';
+import { appHead, device, tile } from './device';
+import { ART, ICONS } from './icons';
 
 const { rupiah } = sim;
 export type Spot = LocationId | 'pusat';
@@ -33,37 +35,40 @@ function drawMap(s: GameState, now: Spot): string {
     <path class="land" d="${map.darat}"/>
     ${Object.entries(map.kota).map(([k, d]) => `<path class="kota ${k} ${k === kotaNow ? 'now' : ''}" d="${d}" data-do="spot" data-v="${spotOf(k)}"/>`).join('')}
     <g class="net">${line(map.sungai, 'sungai')}${line(map.jalan, 'jalan')}${line(map.tol, 'tol')}${line(map.rel, 'rel')}</g>
-    <text class="sea" x="500" y="62">Teluk Jakarta</text>
+    <text class="sea" x="640" y="74">Teluk Jakarta</text>
     ${Object.entries(KOTA).map(([k, [x, y]]) => `<text class="kota-name" x="${x}" y="${y}">${kotaName(k)}</text>`).join('')}
     ${LANDMARKS.map(([n, la, lo, side]) => { const [x, y] = at(la, lo); return `<g class="mark" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="6"/><text x="${side * 12}" y="7" text-anchor="${side > 0 ? 'start' : 'end'}">${n}</text></g>`; }).join('')}
     ${pins}</svg>`;
 }
 
 export function mapView(s: GameState, now: Spot, way: PayWay): string {
-  return `<div class="map-wrap"><div class="map-box">${drawMap(s, now)}<a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© Kontributor OpenStreetMap</a></div>
-    <div class="map-side"><h2>Peta Jakarta</h2>
-      <div class="seg" role="group" aria-label="Pilih wilayah">${spots.map((id) => `<button data-do="spot" data-v="${id}" aria-pressed="${id === now}">${kotaName(id === 'pusat' ? id : LOCATIONS[id].kota).slice(8)}</button>`).join('')}</div>
-      ${now === 'pusat' ? '<h3>Jakarta Pusat</h3><p>Belum ada kontrakan yang dijual di sini. Harga tanahnya masih di luar jangkauan juragan kampung.</p>' : detail(s, now, way)}</div></div>`;
+  const mine = locationIds.filter((id) => owns(s, id)), income = s.doors.reduce((n, d) => n + (d.lease?.monthly ?? 0), 0);
+  return device(s, 'peta', `${appHead(ART.map, 'Peta Jakarta', `${mine.length} dari ${locationIds.length} lokasi milikmu`, `<dl class="head-facts"><div><dt>Kas</dt><dd>${rupiah(s.cash)}</dd></div><div><dt>Reputasi</dt><dd>${Math.floor(s.reputation)}</dd></div><div><dt>Sewa per bulan</dt><dd>${rupiah(income)}</dd></div></dl>`)}
+    <div class="atlas"><div class="map-box">${drawMap(s, now)}
+      <div class="map-tabs" role="group" aria-label="Pilih wilayah">${spots.map((id) => `<button data-do="spot" data-v="${id}" aria-pressed="${id === now}">${kotaName(id === 'pusat' ? id : LOCATIONS[id].kota).slice(8)}</button>`).join('')}</div>
+      <div class="map-key"><span class="mine">Milikmu</span><span class="open">Bisa dibeli</span><span class="locked">Reputasi kurang</span></div>
+      <a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© Kontributor OpenStreetMap</a></div>
+    <div class="map-side" data-scroll="lokasi">${now === 'pusat' ? '<span class="chip">Belum dijual</span><h3>Jakarta Pusat</h3><p>Belum ada kontrakan yang dijual di sini. Harga tanahnya masih di luar jangkauan juragan kampung.</p>' : detail(s, now, way)}</div></div>`);
 }
 
 function detail(s: GameState, id: LocationId, way: PayWay): string {
-  const l = LOCATIONS[id], head = `<h3>${l.name}</h3><p class="soft">${l.area}, ${kotaName(l.kota)}</p><p>${l.about}</p>`;
-  if (owns(s, id)) {
-    const doors = pintu(s, id), full = doors.filter((d) => d.lease).length;
-    const income = doors.reduce((n, d) => n + (d.lease?.monthly ?? 0), 0);
-    return `${head}<dl class="facts"><div><dt>Terisi</dt><dd>${full} dari ${doors.length} pintu</dd></div><div><dt>Sewa berjalan</dt><dd>${rupiah(income)} per bulan</dd></div>
-      ${s.mortgage?.loc === id ? `<div><dt>Cicilan</dt><dd>${rupiah(s.mortgage.monthly)}, ${s.mortgage.left} bulan lagi</dd></div>` : ''}</dl>
-      ${id === 'melati' ? '<p class="soft">{juragan} tinggal di seberang jalannya.</p>' : `<div class="row"><button class="main" data-do="goto" data-v="${id}" ${canTravel(s, id) ? '' : 'disabled'}>Kunjungi, ${String(l.travel).replace('.', ',')} jam di jalan</button></div>${canTravel(s, id) ? '' : '<p class="soft">Sudah terlalu malam. Berangkat besok mulai jam 06.00.</p>'}`}`;
+  const l = LOCATIONS[id], mine = owns(s, id), rep = s.reputation >= l.reputation;
+  const head = `<span class="chip ${mine ? 'on' : rep ? 'sale' : ''}">${mine ? 'Milikmu' : rep ? 'Dijual' : 'Terkunci'}</span><h3>${l.name}</h3><p class="soft">${l.area}, ${kotaName(l.kota)}</p><p>${l.about}</p>`;
+  if (mine) {
+    const doors = pintu(s, id), full = doors.filter((d) => d.lease).length, income = doors.reduce((n, d) => n + (d.lease?.monthly ?? 0), 0);
+    return `${head}<div class="tiles">${tile('Terisi', `${full} dari ${doors.length}`, 'pintu')}${tile('Sewa berjalan', rupiah(income), 'per bulan')}${s.mortgage?.loc === id ? tile('Cicilan', rupiah(s.mortgage.monthly), `${s.mortgage.left} bulan lagi`) : ''}</div>
+      <div class="map-doors">${doors.map((d) => `<button data-do="door" data-v="${d.id}" class="${sim.doorStatus(d)}"><b>${d.name}</b>${d.lease?.tenant.name ?? 'Kosong'}</button>`).join('')}</div>
+      ${id === 'melati' ? '<p class="soft">{juragan} tinggal di seberang jalannya.</p>' : `<div class="buy"><button class="main" data-do="goto" data-v="${id}" ${canTravel(s, id) ? '' : 'disabled'}>Kunjungi, ${String(l.travel).replace('.', ',')} jam di jalan</button>${canTravel(s, id) ? '' : '<p class="soft">Sudah terlalu malam. Berangkat besok mulai jam 06.00.</p>'}</div>`}`;
   }
-  const t = terms(id), block = buyBlocker(s, id, way), rep = s.reputation >= l.reputation, cash = s.cash >= upfront(id, way);
-  const potential = makeDoors(id).reduce((n, d) => n + fairOf(d), 0);
-  const need = (ok: boolean, label: string, have: string) => `<li class="${ok ? 'ok' : ''}"><b>${label}</b><span>${ok ? 'Sudah cukup' : have}</span></li>`;
-  return `${head}<dl class="facts"><div><dt>Isi</dt><dd>${l.doors.length} pintu</dd></div><div><dt>Sewa kalau penuh</dt><dd>${rupiah(potential)} per bulan</dd></div></dl>
-    <div class="seg pay" role="group" aria-label="Cara bayar"><button data-do="way" data-v="lunas" aria-pressed="${way === 'lunas'}">Bayar lunas</button><button data-do="way" data-v="cicil" aria-pressed="${way === 'cicil'}">Cicil ${t.months} bulan</button></div>
-    ${way === 'lunas' ? `<p class="cost"><b>${rupiah(t.price)}</b> sekali bayar</p>` : `<p class="cost"><b>${rupiah(t.down)}</b> uang muka</p><p>Lalu ${rupiah(t.monthly)} tiap akhir bulan. Totalnya ${rupiah(t.total)}.</p>`}
-    <ul class="needs">${need(rep, `Reputasi ${l.reputation}`, `Sekarang ${Math.floor(s.reputation)}`)}${need(cash, `Kas ${rupiah(upfront(id, way))}`, `Kurang ${rupiah(upfront(id, way) - s.cash)}`)}</ul>
-    <div class="row"><button class="main" data-do="buyloc" data-v="${id}" ${block ? 'disabled' : ''}>Beli, bayar ${rupiah(upfront(id, way))}</button></div>
-    ${!rep ? '<p class="soft">Reputasi naik kalau kerusakan diperbaiki dalam 3 hari dan tidak ada yang dibiarkan sampai akhir bulan.</p>' : block && cash ? `<p class="soft">${block}</p>` : ''}`;
+  const t = terms(id), block = buyBlocker(s, id, way), pay = upfront(id, way), cash = s.cash >= pay, potential = makeDoors(id).reduce((n, d) => n + fairOf(d), 0);
+  const need = (ok: boolean, label: string, have: string, part: number) => `<li class="${ok ? 'ok' : ''}"><b>${ok ? ICONS.check : ICONS.lock}${label}</b><span>${ok ? 'Sudah cukup' : have}</span><i class="ph-meter"><i style="width:${Math.max(0, Math.min(1, part)) * 100}%"></i></i></li>`;
+  const option = (w: PayWay, name: string, price: number, text: string) => `<button data-do="way" data-v="${w}" aria-pressed="${way === w}"><span>${name}</span><b>${rupiah(price)}</b><small>${text}</small></button>`;
+  return `${head}<div class="tiles">${tile('Isi', `${l.doors.length} pintu`)}${tile('Sewa kalau penuh', rupiah(potential), 'per bulan')}${tile('Balik modal', `${Math.ceil(t.price / potential)} bulan`, 'kalau selalu penuh')}</div>
+    <h4>Cara bayar</h4><div class="pay" role="group" aria-label="Cara bayar">${option('lunas', 'Lunas', t.price, 'sekali bayar')}${option('cicil', `Cicil ${t.months} bulan`, t.down, `uang muka, lalu ${rupiah(t.monthly)} per bulan`)}</div>
+    ${way === 'cicil' ? `<p class="soft">Totalnya ${rupiah(t.total)}, dibayar tiap akhir bulan.</p>` : ''}
+    <h4>Syarat</h4><ul class="needs">${need(rep, `Reputasi ${l.reputation}`, `Sekarang ${Math.floor(s.reputation)}`, s.reputation / l.reputation)}${need(cash, `Kas ${rupiah(pay)}`, `Kurang ${rupiah(pay - s.cash)}`, s.cash / pay)}</ul>
+    ${!rep ? '<p class="soft">Reputasi naik kalau kerusakan diperbaiki dalam 3 hari dan tidak ada yang dibiarkan sampai akhir bulan.</p>' : block && cash ? `<p class="soft">${block}</p>` : ''}
+    <div class="buy"><button class="main" data-do="buyloc" data-v="${id}" ${block ? 'disabled' : ''}>Beli, bayar ${rupiah(pay)}</button></div>`;
 }
 
 /** Daftar pintu di lokasi yang sedang dikunjungi. */

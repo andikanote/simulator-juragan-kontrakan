@@ -55,7 +55,7 @@ export function route(a: P, b: P): P[] {
 /** Titik berikutnya yang dituju supaya sampai ke `to` tanpa menembus bangunan. */
 export const via = (from: P, to: P): P => route(from, to)[0];
 
-const CELL = 0.25, GX = -48, GZ = -25, W = 392, H = 252, MAX = 40000;
+const CELL = 0.25, GX = -48, GZ = -25, W = 392, H = 286, MAX = 70000;
 /** Pencari jalan berpetak untuk warga yang punya tujuan. Benda kecil seperti pot, bangku, dan daun gerbang ikut dikitari. */
 export class Grid {
   /** 1 berarti terhalang. */
@@ -70,6 +70,13 @@ export class Grid {
     };
     for (const c of solid) mark(c, r);
     for (const c of BLOCKS.slice(-2)) mark(c, 0);
+  }
+  /** Cari jalan sambil menganggap orang yang sedang diam sebagai penghalang. */
+  around(a: P, b: P, people: P[]): P[] | null {
+    const keep = this.cell; this.cell = keep.slice();
+    for (const p of people) { if (dist(p, a) < 0.3 || dist(p, b) < 0.35) continue; const r = 0.42, n = Math.ceil(r / CELL); for (let z = -n; z <= n; z++) for (let x = -n; x <= n; x++) { const i = this.at({ x: p.x + x * CELL, z: p.z + z * CELL }); if (i >= 0 && dist(this.pos(i), p) < r) this.cell[i] = 1; } }
+    const way = this.path(a, b); this.cell = keep;
+    return way;
   }
   private at(p: P) { const x = Math.round((p.x - GX) / CELL), z = Math.round((p.z - GZ) / CELL); return x < 0 || z < 0 || x >= W || z >= H ? -1 : z * W + x; }
   private pos(i: number): P { return { x: GX + (i % W) * CELL, z: GZ + Math.floor(i / W) * CELL }; }

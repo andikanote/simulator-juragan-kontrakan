@@ -143,7 +143,10 @@ export interface Door {
 /** Bangunan baru di lahan ekspansi Kampung Melati. */
 export interface Build { plot: number; design: DesignId; start: number; phase: number; done: boolean; doors: number[]; /** Desain sebelumnya, hanya selama direnovasi. Penyewanya tetap tinggal. */ from?: DesignId }
 
-export interface Ledger { rent: number; upkeep: number; repairs: number; facilities: number; property: number; other: number }
+export interface Ledger { rent: number; upkeep: number; repairs: number; facilities: number; property: number; other: number; /** Hasil bersih toko. Belum ada di simpanan lama. */ business?: number }
+/** Toko yang sudah dibeli. `month` hasil bulan ini, `last` hasil kemarin. */
+export type ShopId = 'pulsa' | 'pangkas' | 'fotokopi' | 'bengkel';
+export interface Shop { id: ShopId; since: number; last: number; month: number; total: number }
 export interface MonthReport extends Ledger { month: number; cash: number; lost: number }
 
 export type EventKind =
@@ -174,6 +177,8 @@ export interface GameState {
   negativeMonths: number;
   stopOn: Record<'jatuh_tempo' | 'calon' | 'kerusakan' | 'kabur', boolean>;
   testerAnswer: 'lanjut' | 'cukup' | null;
+  /** Toko milik juragan. Belum ada di simpanan lama. */
+  shops?: Shop[];
   /** Kelembapan tanaman, kebersihan, dan isi tong sampah. Belum ada di simpanan lama. */
   life?: { moist: number[]; dust: number[]; dirt: number[]; bins: number[] };
 }

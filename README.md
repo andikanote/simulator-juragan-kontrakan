@@ -276,6 +276,10 @@ Versi 0.1.0, masih prototipe.
 
 Gerobak bakso, musala, dan Rumah Juragan karya PandhuWibowo, lisensi [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bentuk dan teksturnya diringankan, dan salah satu gerobaknya dicat ulang serta diberi atap dan papan nama baru untuk permainan ini. Kredit di menu Settings wajib tetap tampil.
 
+## Kredit suara adzan
+
+Rekaman "The Adhan - Muslim Call to Prayer" oleh Aaqib Azeez dari [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3), domain publik (CC0). Yang dipakai 26,5 detik pertama, dijadikan mono dan volumenya disesuaikan.
+
 ## Data peta
 
 Data peta berasal dari © Kontributor [OpenStreetMap](https://www.openstreetmap.org/copyright), lisensi ODbL. Tulisan atribusi di peta dalam game wajib tetap tampil.

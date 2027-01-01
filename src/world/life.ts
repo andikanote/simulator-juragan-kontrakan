@@ -1,6 +1,8 @@
 import { isWeekend } from '../sim/calendar';
 import { BACK_Z, BENCHES, BINS, FIELD, IN_X, ISLAND, LANE, OUT_X, PLOTS, POS, RACKS, TAP, WARUNG_X, at as front, doorSpots } from './layout';
 import { guardJobs, type Guard } from './jaga';
+import type { Jadwal } from '../sim/sholat';
+import { Jamaah } from './jamaah';
 import { BLOCKS, Grid, hits, route, type P, type Rect } from './nav';
 import type { Act, Prop } from './people';
 import { Playground, type Kid } from './play';
@@ -25,6 +27,7 @@ export interface Agent {
   x: number; z: number; rot: number; lift: number; act: Act; phase: number; scale: number; speed: number; shown: boolean; seat?: number;
   /** Rak tempat alatnya dipinjam, -1 kalau alat sendiri. */ rack: number; /** Penyewa yang sedang diperankan. */ who?: Resident;
   /** Sedang melangkahi bangku, jadi tidak boleh digeser orang lain. */ firm?: boolean; tool?: Prop; left?: Prop; energy: number; /** Isi gembor dan isi pengki. */ water: number; load: number;
+  /** Perempuan, dan sedang memakai mukena. */ woman?: boolean; veil?: boolean; /** Orang yang dipinjam badannya oleh jamaah. */ guise?: { key: string; woman: boolean };
   activity: string; goal: string; step: string; until: string; target: Smart | null; spot: P | null; look: P | null; path: P[]; progress: number; clock: number; limit: number;
   cool: Map<string, number>; fail: string; run: Run | null; held: Smart[]; /** Jarak yang benar-benar ditempuh frame ini. */ moved: number; idle: number;
 }
@@ -40,7 +43,7 @@ export interface World {
 export interface Resident { id: number; name: string; female: boolean }
 /** Tukang bakso keliling: tempat berdiri pembeli, dan cara menahannya supaya berhenti. */
 export interface Seller { id: number; name: string; x: number; z: number; spot: P; rot: number; stop(seconds: number): void; free: boolean }
-export interface Now { /** Penyewa yang sedang ada di kamarnya. */ tenants?: Resident[]; sellers?: Seller[]; hour: number; day: number; rain: number; player: P; /** Orang lain yang perlu dihindari. */ others: P[]; /** Kendaraan yang sedang bergerak. */ traffic: { x: number; z: number; half: number; v: number }[] }
+export interface Now { /** Waktu sedang dipercepat atau dilompati. */ quick?: boolean; /** Kelipatan kecepatan jam, 1 sampai 4. */ pace?: number; /** Penyewa yang sedang ada di kamarnya. */ tenants?: Resident[]; sellers?: Seller[]; hour: number; day: number; rain: number; player: P; /** Orang lain yang perlu dihindari. */ others: P[]; /** Kendaraan yang sedang bergerak. */ traffic: { x: number; z: number; half: number; v: number }[] }
 /** Kejadian yang digambar: air dari corong, debu sapu, dan sampah yang jatuh ke tong. */
 export type Fx = { kind: 'air' | 'debu' | 'buang'; x: number; y: number; z: number; tx: number; ty: number; tz: number; plant?: Plant };
 /** Jejak satu kegiatan, untuk pemeriksa dan pengujian. */
@@ -96,6 +99,10 @@ export interface Saved { moist: number[]; dust: number[]; dirt: number[]; bins: 
 
 export class Life {
   readonly agents: Agent[] = []; readonly plants: Plant[] = []; readonly areas: Area[] = []; readonly litter: Litter[] = []; readonly bins: Bin[]; readonly smart: Smart[] = [];
+  readonly jamaah: Jamaah;
+  /** Pinjam orang yang sedang lewat untuk ikut salat, trotoar tempat dia biasa berjalan, dan pengembaliannya. Diisi dari crowd.ts. */
+  lend?: (id: number) => { x: number; z: number; rot: number; woman: boolean; key: number } | null; lane?: (id: number) => number; settle?: (id: number, at: P) => void;
+  onAzan?: (j: Jadwal) => void;
   readonly play: Playground; readonly fx: Fx[] = []; readonly reports: Report[] = [];
   /** Pengki yang tergeletak di depan tumpukan. */
   readonly pans = new Map<number, { x: number; z: number; rot: number }>();
@@ -121,10 +128,11 @@ export class Life {
     const field = smart('lapangan', 'lapangan-0', (FIELD.x0 + FIELD.x1) / 2, (FIELD.z0 + FIELD.z1) / 2, ['main', 'sapu'], 6, 9, {});
     for (let i = 0; i < LITTER; i++) this.litter.push({ x: 0, y: 0, z: 0, rot: 0, vy: 0, kind: 0, area: -1, on: false, size: 1 });
     this.areas.forEach((a, i) => { const n = Math.round(a.cap * (0.45 + random() * 0.45)); for (let k = 0; k < n; k++) this.drop(i, 0); });
-    ADULTS.forEach((d, i) => this.agents.push(this.agent(i, d.name, false, d.job, d.traits, d.hours, d.areas, d.at)));
+    ADULTS.forEach((d, i) => { const a = this.agent(i, d.name, false, d.job, d.traits, d.hours, d.areas, d.at); a.woman = !d.name.startsWith('Pak'); this.agents.push(a); });
     KIDS.forEach((name, i) => this.agents.push(this.agent(ADULTS.length + i, name, true, 'murid', { rajin: 0.3, ramah: 0.4 + random() * 0.6, lincah: 0.6 + random() * 0.4 }, [], [], { x: -6.8 + i * 0.8, z: -7 - (i % 2) * 2 })));
     this.guards = guardJobs(this).map((g, i) => { const a = this.agent(ADULTS.length + KIDS.length + i, g.name, false, 'ronda', { rajin: 0.8, ramah: 0.8, lincah: 0.4 }, [], [], { x: POS.x, z: POS.z + 3 }); this.agents.push(a); return { ...g, a }; });
     for (let i = 0; i < 2; i++) { const a = this.agent(this.agents.length, 'Penyewa', false, 'penyewa', { rajin: 0.8, ramah: 0.6, lincah: 0.5 }, TENANT_HOURS, [], { x: 0, z: 0 }); this.helpers.push(a); this.agents.push(a); }
+    this.jamaah = new Jamaah(this, (i) => { const a = this.agent(this.agents.length, i ? 'Jamaah' : 'Ustaz Hamid', false, 'jamaah', { rajin: 1, ramah: 0.6, lincah: 0.3 + random() * 0.5 }, [], [], { x: -46, z: 34.4 }); this.agents.push(a); return a; }, random);
     this.play = new Playground(this, field, random);
     this.jobs = this.makeJobs();
   }
@@ -136,7 +144,7 @@ export class Life {
   readonly guards: Guard[]; /** Gelas kopi di meja pos. */ cups: { x: number; y: number; z: number; held: boolean }[] = []; private helpers: Agent[] = [];
   private done = new Map<number, number>();
   /** Penyewa yang sedang di luar mengurus tanaman, supaya tidak disuruh berangkat juga. */
-  get busy(): Set<number> { return new Set(this.helpers.flatMap((a) => (a.shown && a.who ? [a.who.id] : []))); }
+  get busy(): Set<number> { return new Set([...this.helpers, ...this.jamaah.extras].flatMap((a) => ((a.shown || a.job === 'jamaah') && a.run && a.who ? [a.who.id] : []))); }
   /** Kamar lantai bawah yang terasnya memuat tanaman ini, 0 kalau milik bersama. */
   owner(p: P): number {
     for (const d of doorSpots) { if (d.y) continue; const s = Math.sin(d.ry), c = Math.cos(d.ry), dx = p.x - d.fx, dz = p.z - d.fz; if (Math.abs(dx * c - dz * s) <= d.w / 2 && dx * s + dz * c > 0 && dx * s + dz * c < 3.2) return d.id; }
@@ -204,16 +212,30 @@ export class Life {
     let dx = p.x - a.x, dz = p.z - a.z; const d = Math.hypot(dx, dz);
     if (d < 1e-4) return 0;
     dx /= d; dz /= d;
+    let pace = 1;
     if (crowd) {
-      const shy = (o: P, r: number) => { const ox = a.x - o.x, oz = a.z - o.z, l = Math.hypot(ox, oz); if (l < r && l > 0.01 && ox * dx + oz * dz < 0.2) { const k = (r - l) / r; dx += (ox / l) * k * 0.9 - dz * k * 0.8; dz += (oz / l) * k * 0.9 + dx * k * 0.8; } };
-      shy(this.now.player, 1);
-      for (const o of this.now.others) if (Math.abs(o.x - a.x) < 1 && Math.abs(o.z - a.z) < 1) shy(o, 0.8);
-      for (const o of this.agents) if (o !== a && o.shown) shy(o, 0.65);
+      // Seperti orang sungguhan: yang ada di depan dilewati dari samping sejak beberapa langkah sebelumnya. Yang beradu muka sama-sama mengambil kiri, jadi tidak saling menghadang.
+      const fx = dx, fz = dz; let side = 0, back = 0;
+      const pass = (o: P, wide: number) => {
+        const ox = o.x - a.x, oz = o.z - a.z, l = Math.hypot(ox, oz); if (l > 2.4 || l < 0.01) return;
+        const along = ox * fx + oz * fz, off = ox * fz - oz * fx; if (along < -0.15 || Math.abs(off) > wide) return;
+        side += (Math.abs(off) < 0.14 ? 1 : -Math.sign(off)) * (1 - along / 2.5) * (1.15 - Math.abs(off) / wide);
+        if (l < 0.62) { back += (0.62 - l) / 0.62; pace = Math.min(pace, 0.55); }
+      };
+      pass(this.now.player, 0.72);
+      for (const o of this.now.others) if (Math.abs(o.x - a.x) < 2.4 && Math.abs(o.z - a.z) < 2.4) pass(o, 0.62);
+      for (const o of this.agents) if (o !== a && o.shown && Math.abs(o.x - a.x) < 2.4 && Math.abs(o.z - a.z) < 2.4) pass(o, 0.56);
+      if (side) {
+        side = clamp(side, -1.25, 1.25);
+        // Sisi yang tertutup pot atau tembok tidak dipilih.
+        const open = (k: number) => this.world.free(a.x + fx * 0.35 + fz * k * 0.42, a.z + fz * 0.35 - fx * k * 0.42, 0.2), way = Math.sign(side); if (!open(way)) side = open(-way) ? -side : side * 0.2;
+        dx = fx * (1 - Math.min(0.8, back)) + fz * side; dz = fz * (1 - Math.min(0.8, back)) - fx * side; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      }
     }
     // Kendaraan yang bergerak ditunggu, kecuali kalau sudah telanjur di depannya.
     const car = this.now.traffic.find((c) => c.v > 0.4 && Math.hypot(c.x - a.x - dx * 1.6, c.z - a.z - dz * 1.6) < c.half + 1.2);
     if (car && !onLane(a.x, a.z)) { this.rest(a); return 0; }
-    const off = this.turn(a, Math.atan2(dx, dz), dt, 8), go = Math.min(d, speed * dt * (off > 1.2 ? 0.25 : 1)), was = { x: a.x, z: a.z }, to = { x: a.x + dx * go, z: a.z + dz * go };
+    const off = this.turn(a, Math.atan2(dx, dz), dt, 8), go = Math.min(d, speed * pace * dt * (off > 1.2 ? 0.25 : 1)), was = { x: a.x, z: a.z }, to = { x: a.x + dx * go, z: a.z + dz * go };
     const px = to.x - this.now.player.x, pz = to.z - this.now.player.z, near = Math.hypot(px, pz);
     if (near < 0.5 && near > 0.01) { to.x += (px / near) * (0.5 - near); to.z += (pz / near) * (0.5 - near); }
     this.world.push(to); a.x = to.x; a.z = to.z;
@@ -236,11 +258,13 @@ export class Life {
       if (d <= (a.path.length > 1 ? 0.3 : near)) { a.path.shift(); best = Infinity; stuck = 0; continue; }
       const moved = this.toward(a, p, a.path.length > 1 || d > 0.5 ? speed : Math.min(speed, 0.9), dt, d > 0.7);
       if (d < best - 0.03) { best = d; stuck = 0; } else stuck += dt;
-      if (stuck > 1.6) {
-        if (++tries > 4) { a.path = []; this.rest(a); a.fail = `terhalang menuju ${to.x.toFixed(1)}, ${to.z.toFixed(1)}`; return false; }
-        const side = tries % 2 ? 1 : -1, r = a.rot, q = { x: a.x + Math.cos(r) * side * 0.9 - Math.sin(r) * 0.3, z: a.z - Math.sin(r) * side * 0.9 - Math.cos(r) * 0.3 };
-        if (this.world.free(q.x, q.z, 0.2)) a.path.unshift(q);
-        best = Infinity; stuck = moved > 0 ? 0.6 : 0;
+      // Yang menghalangi biasanya orang yang sedang berdiri. Jalannya dicari lagi dengan memutari mereka, lalu kalau masih buntu mundur selangkah.
+      if (stuck > 0.9) {
+        if (++tries > 7) { a.path = []; this.rest(a); a.fail = `terhalang menuju ${to.x.toFixed(1)}, ${to.z.toFixed(1)}`; return false; }
+        const near = (o: P) => dist(o, a) < 5, people = [this.now.player, ...this.now.others, ...this.agents.filter((o) => o !== a && o.shown && o.moved < 0.002)].filter(near), around = tries % 3 ? this.grid.around(a, to, people) : null;
+        if (around) a.path = around;
+        else { const side = tries % 2 ? 1 : -1, r = a.rot, q = { x: a.x + Math.cos(r) * side * 0.8 - Math.sin(r) * 0.35, z: a.z - Math.sin(r) * side * 0.8 - Math.cos(r) * 0.35 }; if (this.world.free(q.x, q.z, 0.2)) a.path.unshift(q); else yield* this.wait(a, 0.5 + this.random() * 0.8); }
+        best = Infinity; stuck = moved > 0 ? 0.3 : 0;
       }
     }
     this.rest(a);
@@ -274,6 +298,7 @@ export class Life {
   private makeJobs(): Job[] {
     const { rain, hour } = { rain: () => this.now.rain, hour: () => this.now.hour }, sun = () => (hour() >= OPEN && hour() < 11.5) || (hour() >= 14 && hour() < 17.3);
     return [
+      { name: 'sholat', goal: 'Salat berjamaah di musala', until: 'salam', limit: 0, cooldown: 20, score: (a) => (this.jamaah.wants(a) ? 9 : 0), run: (a) => this.jamaah.pray(a) },
       { name: 'siram', goal: 'Menyiram tanaman yang tanahnya kering', until: 'semua tanaman pilihannya lembap', limit: 260, cooldown: 14,
         score: (a) => { const n = this.plants.filter((p) => this.mine(a, p) && this.thirsty(p)).length; return rain() > 0.08 || !sun() || n < 2 ? 0 : (a.job === 'tukang kebun' || a.job === 'pencinta tanaman' ? 1.2 : 0.35) * a.traits.rajin * Math.min(1, 0.5 + n / 14); }, run: (a) => this.water(a) },
       { name: 'sapu', goal: 'Membersihkan area tanggung jawabnya', until: 'sampah sudah di tong dan areanya bersih', limit: 240, cooldown: 14,
@@ -297,13 +322,15 @@ export class Life {
   /** Tanaman yang terjepit benda lain, jadi hari itu tidak dicoba lagi. */
   private stuck = new Map<Plant, number>();
   /** Hampir jam pulang: alat dikembalikan dulu, tidak mulai yang baru. */
-  private dusk(a: Agent) { return a.job !== 'penyewa' && this.now.hour > CLOSE - 1; }
+  private dusk(a: Agent) { return this.jamaah.wants(a) || a.job !== 'penyewa' && this.now.hour > CLOSE - 1; }
   private nearSeller(a: Agent) { return this.now.sellers?.find((s) => s.free && dist(s, a) < 13); }
   private *bakso(a: Agent): Run {
     const s = this.nearSeller(a); if (!s) { a.fail = 'tukang baksonya sudah lewat'; return false; }
     const live = () => this.now.sellers?.find((q) => q.id === s.id), me = () => ({ x: a.x, z: a.z }), him = () => live() ?? s;
     a.step = 'memanggil tukang bakso'; this.talk(a.id, 'Bang, bakso!', me); s.stop(14); yield* this.wait(a, 0.8);
-    if (!(yield* this.go(a, him().spot, 0.2))) return false;
+    // Sisi pembeli bisa tertutup bangku atau orang lain: ambil tempat lain di sekeliling gerobaknya.
+    const spots = () => { const q = him(), c = Math.cos(q.rot), t = Math.sin(q.rot); return [q.spot, ...[[1, 0.2], [0.9, 1.5], [0, 2.1], [-1, 1.4]].map(([u, v]) => ({ x: q.spot.x - c * (1 - u) * 0.9 + t * (v - 0.8), z: q.spot.z + t * (1 - u) * 0.9 + c * (v - 0.8) }))].find((p) => this.world.free(p.x, p.z, 0.24) && !this.now.others.some((o) => dist(o, p) < 0.45) && !(p.z > 23.9 && p.z < 33.2)) ?? q.spot; };
+    if (!(yield* this.go(a, spots(), 0.25)) && dist(a, him()) > 2.6) return false;
     yield* this.face(a, angle(a, him())); a.step = 'memesan bakso';
     const hot = a.traits.ramah > 0.6, lines: [boolean, string][] = [[true, 'Monggo, mau berapa porsi?'], [false, 'Satu aja, Bang. Dibungkus ya.'], [true, 'Siap. Pakai sambal nggak?'], [false, hot ? 'Yang banyak, Bang!' : 'Dikit aja, Bang.'], [true, 'Ini baksonya. Makasih ya!']];
     for (const [seller, text] of lines) { him().stop(4); this.talk(seller ? -500 - s.id : a.id, text, seller ? him : me); yield* this.wait(a, 2.1, seller ? 'diam' : 'bicara'); }
@@ -551,6 +578,11 @@ export class Life {
     const { player } = this.now, d = this.started && dist(at, player) < 18 ? DOORS.filter((p) => dist(p, player) > 15).sort((p, q) => dist(p, at) - dist(q, at))[0] ?? DOORS[0] : at;
     const p = { x: d.x, z: d.z }; this.world.push(p); a.x = p.x; a.z = p.z; a.shown = true; a.seat = undefined; a.tool = a.left = undefined; this.rest(a);
   }
+  /** Muncul di salah satu jalan masuk terdekat dari `at` yang jauh dari pemain. */
+  appear(a: Agent, at: P) {
+    const { player } = this.now, d = DOORS.filter((p) => dist(p, player) > 15).sort((p, q) => dist(p, at) - dist(q, at)), from = d[Math.floor(this.random() * Math.min(3, d.length))] ?? DOORS[0], p = { x: from.x + (this.random() - 0.5) * 1.6, z: from.z };
+    this.world.push(p); Object.assign(a, { ...p, rot: angle(p, at), shown: true, seat: undefined }); this.rest(a);
+  }
   /** Berjalan masuk dari ujung jalan yang jauh dari pemain. */
   comeFromStreet(a: Agent) {
     const { player } = this.now, d = DOORS.filter((p) => dist(p, player) > 15 && p.z < 24).sort((p, q) => dist(p, POS) - dist(q, POS)), far = d.find((p) => Math.abs(p.x) > 40) ?? d[0] ?? DOORS[0];
@@ -564,7 +596,7 @@ export class Life {
     const shift = (((i * 37 + Math.floor(this.now.day) * 13) % 11) / 11) * 0.5, { hour } = this.now, on = within(a.hours, hour) && hour > OPEN + shift && hour < CLOSE - shift && this.now.rain < 0.3, late = this.now.rain >= 0.3 || hour >= CLOSE || hour < OPEN;
     if (!a.shown) { if (on && !a.idle) this.enter(a, ADULTS[i].at); else return; }
     // Pekerjaan yang sudah dimulai dibereskan dulu, kecuali hujan deras atau sudah larut.
-    if (!on && a.activity !== 'pulang' && (!a.run || late)) { if (a.run) this.finish(a, false, 'waktunya pulang'); if (dist(a, this.now.player) > 24) { a.shown = false; return; } this.begin(a, 'pulang', 'Kembali ke rumah', 'sampai di rumah', 120, this.leave(a)); }
+    if (!on && a.activity !== 'pulang' && a.activity !== 'sholat' && (!a.run || late)) { if (a.run) this.finish(a, false, 'waktunya pulang'); if (dist(a, this.now.player) > 24) { a.shown = false; return; } this.begin(a, 'pulang', 'Kembali ke rumah', 'sampai di rumah', 120, this.leave(a)); }
     if (!a.run) this.choose(a);
     this.tick(a, dt);
   }
@@ -617,6 +649,7 @@ export class Life {
     this.play.update(dt);
     for (const g of this.guards) g.update(g.a, dt);
     this.helpers.forEach((a) => this.tenant(a, dt));
+    this.jamaah.update(dt, now);
     this.started = true;
   }
   /** Masalah yang terlihat sekarang, untuk pemeriksa NPC. */

@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Juragan Kontrakan</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 16 16 5l13 11v12H3z' fill='%231f4f8a'/><path d='M13 18h6v10h-6z' fill='%23f4d06a'/></svg>" />
-    <link rel="preload" as="image" href="/loading.jpg" />
+    <link rel="preload" as="image" href="/loading-senja.jpg" />
     <style>
       /* Ditulis di sini supaya layar pembuka tampil sebelum berkas lain selesai diunduh. */
       body { margin: 0; background: #1a1d30; }
-      #loading { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #1a1d30 url(/loading.jpg) 55% top / cover no-repeat; transition: opacity .8s ease; }
+      #loading { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #1a1d30 url(/loading-senja.jpg) 55% top / cover no-repeat; transition: opacity .8s ease; }
       #loading.done { opacity: 0; pointer-events: none; }
       #loading.done .cover { visibility: hidden; }
       /* Di layar yang lebih sempit, gambarnya digeser supaya logonya tetap utuh. */
       @media (max-aspect-ratio: 5/4) { #loading { background-position: 80% top; } }
-      @media (max-aspect-ratio: 5/6) { #loading { background: linear-gradient(#1a1d3000 85vw, #1a1d30 116vw), #1a1d30 url(/loading.jpg) -86vw top / 208vw auto no-repeat; } }
+      @media (max-aspect-ratio: 5/6) { #loading { background: linear-gradient(#1a1d3000 85vw, #1a1d30 116vw), #1a1d30 url(/loading-senja.jpg) -86vw top / 208vw auto no-repeat; } }
       #loading .cover { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: clamp(16px, 3vw, 36px); background: linear-gradient(0deg, #1a1d30e6, #1a1d3080 14%, transparent 30%); color: #fff; font: 500 17px/1.55 "Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif; }
       /* Judulnya sudah ada di gambar, teksnya hanya untuk pembaca layar. */
       #loading h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }

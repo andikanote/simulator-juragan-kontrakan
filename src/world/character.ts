@@ -1,3 +1,4 @@
+import { salatClips, salatFrame } from './gerak-salat';
 import { JAM, TITIR, sip } from './ketuk.ts';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -542,7 +543,7 @@ export function animate(root: THREE.Group, skeleton: THREE.Skeleton, face: Face)
 }
 
 // ---------- Animasi ----------
-type Pose = Record<string, Vec>;
+export type Pose = Record<string, Vec>;
 interface Frame { pose: Pose; hipY?: number; mouth?: 'senyum' | 'datar' | 'buka'; blink?: number; brow?: number; angry?: number }
 const FPS = 24;
 
@@ -739,5 +740,6 @@ export function townClips(): Record<string, THREE.AnimationClip> {
     sorak: only('sorak', 20, (f) => { const s = Math.sin((f / 20) * Math.PI * 2); return { hipY: 0, pose: { ...REST, chest: [-0.08, s * 0.08, 0], head: [-0.15, 0, 0], lengan_atas_L: [-2.6, 0, 0.35 + s * 0.12], lengan_atas_R: [-2.6, 0, -0.35 - s * 0.12], lengan_bawah_L: [-0.35, 0, 0], lengan_bawah_R: [-0.35, 0, 0] } }; }),
     minum: only('minum', 72, (f) => { const k = Math.min(1, Math.sin((f / 72) * Math.PI) * 2); return { hipY: 0, pose: { ...REST, head: [-0.22 * k, 0, 0], lengan_atas_R: [-0.5 - 0.75 * k, 0, 0.05], lengan_bawah_R: [-0.9 - 1.05 * k, 0, 0.2 * k] } }; }),
     naik: only('naik', 24, (f) => { const s = Math.sin((f / 24) * Math.PI * 2); return { hipY: -0.02, pose: { ...REST, hip: [0.08, 0, 0], chest: [0.1 + s * 0.008, 0, 0], head: [-0.1, 0, 0], paha_L: [-1.22, 0, 0.2], paha_R: [-1.22, 0, -0.2], betis_L: [1.32, 0, 0], betis_R: [1.32, 0, 0], kaki_L: [-0.12, 0, 0], kaki_R: [-0.12, 0, 0], lengan_atas_L: [-0.92, 0, 0.16], lengan_atas_R: [-0.92, 0, -0.16], lengan_bawah_L: [-0.42, 0, 0], lengan_bawah_R: [-0.42, 0, 0] } }; }),
+    ...Object.fromEntries(salatClips().map(({ name, frames }) => [name, only(name, frames, (f) => salatFrame(name, f))])),
   };
 }

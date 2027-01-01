@@ -75,6 +75,12 @@ export const BENCHES = [{ x: -4.8, z: -19.3, rot: 0 }, { x: -4.6, z: 17.2, rot: 
 export const FIELD = { x0: -7.8, x1: -2.2, z0: -17.8, z1: -5.4 };
 export const WARUNG_X = 30, GORENGAN_X = 36.5;
 export const STREET = { z0: 24, z1: 33 };
+/** Tiang listrik di trotoar depan, dan kabel di antaranya: geser dari tiang dan seberapa kendur. */
+export const POLES = Array.from({ length: 9 }, (_, i) => ({ x: -72.3 + i * 19, z: 23.4 }));
+export const WIRES: [number, number][] = [[-0.7, 0.5], [-0.4, 0.95], [-0.15, 0.62], [0, 0.8], [0.3, 1.05], [0.7, 0.35]];
+const wireY = (sag: number, t: number) => 6.4 - sag * 4 * t * (1 - t);
+/** Titik di atas kabel dari tiang ke-`i` ke tiang berikutnya, `t` 0-1. Kabelnya digambar enam ruas lurus. */
+export function wireAt(i: number, [dz, sag]: [number, number], t: number) { const k = Math.min(5, Math.floor(t * 6)), f = t * 6 - k, a = wireY(sag, k / 6), b = wireY(sag, (k + 1) / 6); return { x: POLES[i].x + t * 19, y: a + (b - a) * f + 0.04, z: POLES[i].z + dz }; }
 /** Selokan terbuka di tepi trotoar. Di gerbang, pos ronda, warung, dan tiap beberapa meter ada pelat penutup. */
 export const DRAIN = { z0: 20.36, z1: 20.78, y: -0.09 };
 const driveway = (x: number) => Math.min(Math.abs(x - IN_X), Math.abs(x - OUT_X)) < LANE + 0.2;
@@ -83,6 +89,8 @@ export const drainCovered = (x: number) => (x > LOT.x0 && x < LOT.x1 + 0.2) || M
 export function height(z: number, x = 99): number {
   if (z > 24.03 && z < 32.97) return Math.abs(x - ZEBRA_X) < 1.7 && ((z - 24.3) % 1.1 + 1.1) % 1.1 < 0.6 ? -0.048 : -0.06;
   if (Math.abs(z - 23.9) < 0.125 || Math.abs(z - 33.1) < 0.125) return z < 30 && driveway(x) ? 0.01 : 0.05;
+  if (z > 36.3 && Math.abs(x - MASJID.x) < 3.93) { if (z > 37.53 && Math.abs(x - MASJID.x) < 3.53) return MASJID.floor; if (z > 37.03) return 0.21; if (Math.abs(x - MASJID.x) < 1.3) return z > 36.88 ? 0.11 : 0.08; }
+  if (z > GARASI.z0 && z < GARASI.z1 && x > GARASI.x0 && x < GARASI.x1) return 0.07;
   if (z > YARD.z0 && x > YARD.x0 && x < YARD.x1) return 0.076;
   if (z > 20.3) return z > DRAIN.z0 && z < DRAIN.z1 && Math.abs(x) < 60 ? (drainCovered(x) ? 0.045 : DRAIN.y) : 0.02;
   if (terraces.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1)) return 0.14;
@@ -91,6 +99,10 @@ export function height(z: number, x = 99): number {
 }
 /** Halaman Rumah Juragan, dari pelat selokan sampai dinding depannya. Satu-satunya tempat di seberang jalan yang bisa dimasuki melewati trotoar. */
 export const YARD = { x0: -10.4, x1: -3.8, z0: 36.3, z1: 41.5 };
+/** Musala: titik tengah bangunan, ruang salat di dalam dinding, dan lebar lubang pintunya. Lantainya 0,41 m dari tanah. */
+export const MASJID = { x: -16.5, z: 42.2, in: 3.12, front: 38.86, door: 0.66, floor: 0.41 };
+/** Parkiran mobil juragan di samping rumahnya. */
+export const GARASI = { x0: 0.25, x1: 3.55, z0: 36.3, z1: 42.7 };
 /** Di trotoar depan Rumah Juragan. */
 export const HOME = { x: -7.5, z: 35.4 };
 export const START = { x: -7.2, z: 14.4 };

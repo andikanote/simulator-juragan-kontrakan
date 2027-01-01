@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { guard, type Collider } from './build';
-import { BEDS, ISLAND, IN_X, LANE, LOT, OUT_X, PLANTERS, PLOTS, ROW, WARUNG_X } from './layout';
+import { BEDS, GARASI, ISLAND, IN_X, LANE, LOT, OUT_X, PLANTERS, PLOTS, ROW, WARUNG_X } from './layout';
 import { U, WIND, enhance } from './materials';
 
 // Tanaman kampung: pohon peneduh Jakarta, pisang, kelapa, bugenvil, semak, pot, dan rumput liar.
@@ -341,7 +341,7 @@ export class Vegetation {
     for (const b of [...BEDS, ...PLANTERS]) { const area = (b.x1 - b.x0) * (b.z1 - b.z0); for (let i = 0; i < Math.min(170, area * 2.4); i++) this.add('rumput', b.x0 + 0.15 + r() * (b.x1 - b.x0 - 0.3), b.z0 + 0.15 + r() * (b.z1 - b.z0 - 0.3), 0.4 + r() * 0.7, b.h - 0.02); }
     along(-60, 20.27, 60, 20.27, 120, 0.1); along(-60, 20.92, 60, 20.92, 130, 0.14); along(-60, 23.75, 60, 23.75, 90, 0.12); along(-60, 33.3, 60, 33.3, 90, 0.12); along(-60, 36.8, 60, 36.8, 160, 0.3);
     for (const p of PLOTS.slice(0, 6)) for (let i = 0; i < 34; i++) { const e = r() < 0.75, x = p.x + (r() - 0.5) * p.w * 0.96, z = p.z + (e ? (r() < 0.5 ? -0.46 : 0.46) * p.d : (r() - 0.5) * p.d * 0.9); this.add('rumput', x, z, 0.35 + r() * 0.8, 0.04); }
-    for (let i = this.kinds.get('rumput')!.plants.length - 1; i >= 0; i--) { const p = this.kinds.get('rumput')!.plants[i]; if ((Math.min(Math.abs(p.x - IN_X), Math.abs(p.x - OUT_X)) < LANE + 0.6 && p.z > 14 && p.z < 24) || this.busy(p.x, p.z) || offIsland(p)) this.kinds.get('rumput')!.plants.splice(i, 1); }
+    for (let i = this.kinds.get('rumput')!.plants.length - 1; i >= 0; i--) { const p = this.kinds.get('rumput')!.plants[i]; if ((Math.min(Math.abs(p.x - IN_X), Math.abs(p.x - OUT_X)) < LANE + 0.6 && p.z > 14 && p.z < 24) || (p.x > GARASI.x0 - 0.15 && p.x < GARASI.x1 + 0.15 && p.z > 35.9 && p.z < GARASI.z1) || this.busy(p.x, p.z) || offIsland(p)) this.kinds.get('rumput')!.plants.splice(i, 1); }
     this.thin();
   }
 

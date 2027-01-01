@@ -4,6 +4,7 @@ import { boxGeo, paint } from './build';
 import { BONES, PAK_JUNED, makeCharacter, pack, personGeometry, plantFeet, pourAt, reachHand, townClips, type Character, type Look } from './character';
 import { GRIP } from './cart';
 import { CUP, JAM, TITIR, sip } from './ketuk';
+import { SALAT, keyAt } from './gerak-salat';
 import { enhance } from './materials';
 
 // Warga kampung: tulang dan animasi yang sama dengan karakter utama, tapi posenya dibaca GPU dari satu tekstur.
@@ -17,7 +18,8 @@ const BODIES: Record<string, Look> = {
 export type Body = keyof typeof BODIES;
 export type Act = 'jalan' | 'lari' | 'dorong' | 'payung' | 'bawa' | 'diam' | 'bicara' | 'duduk' | 'sapu' | 'siram' | 'naik' | 'sapa' | 'sapaduduk'
   | 'pegang' | 'pungut' | 'serok' | 'buang' | 'tendang' | 'hitung' | 'jongkok' | 'sentil' | 'engklek' | 'sorak' | 'minum'
-  | 'siaga' | 'patroli' | 'kentong' | 'pukul' | 'senter' | 'sorot' | 'ngopi' | 'obrolduduk' | 'regang';
+  | 'siaga' | 'patroli' | 'kentong' | 'pukul' | 'senter' | 'sorot' | 'ngopi' | 'obrolduduk' | 'regang'
+  | 'takbir' | 'azan' | 'sedekap' | 'rukuk' | 'bangkit' | 'tahiyat' | 'tasyahud' | 'salam' | 'berdiri';
 export type Prop = 'payung' | 'sapu' | 'gembor' | 'belanja' | 'kentongan' | 'senter' | 'pengki' | 'botol' | 'pemukul' | 'gelas';
 
 export interface Person {
@@ -93,7 +95,8 @@ export class People {
       const { start, frames } = this.clips.get(n)!, action = mixer.clipAction(clips[n]).reset().play();
       for (let f = 0; f < frames; f++) {
         ch.root.position.set(0, 0, 0); mixer.setTime(f / 24);
-        if (n === 'duduk' || n === 'naik' || n === 'sapaduduk' || n === 'ngopi' || n === 'obrolduduk') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
+        if (SALAT.includes(n)) { ch.root.position.z = keyAt(n, f).z; ch.root.updateMatrixWorld(true); }
+        else if (n === 'duduk' || n === 'naik' || n === 'sapaduduk' || n === 'ngopi' || n === 'obrolduduk') ch.root.updateMatrixWorld(true); else plantFeet(ch, () => 0, n === 'lari' ? 0.13 : 0);
         this.hands(ch, n, f);
         ch.skeleton.bones.forEach((b, i) => {
           m.multiplyMatrices(b.matrixWorld, ch.skeleton.boneInverses[i]);
@@ -112,6 +115,7 @@ export class People {
   /** Tangan memegang barangnya dengan IK dua tulang: gagang sapu, gagang gerobak, dan setang motor. */
   private hands(ch: Character, clip: string, frame: number) {
     if (clip === 'dorong') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(GRIP[0] * k, GRIP[1], GRIP[2]));
+    if (SALAT.includes(clip)) { const k = keyAt(clip, frame); reachHand(ch, 'R', new THREE.Vector3(...k.r)); reachHand(ch, 'L', new THREE.Vector3(...k.l)); return; }
     if (clip === 'naik') for (const [s, k] of [['L', 1], ['R', -1]] as const) reachHand(ch, s, new THREE.Vector3(0.27 * k, 1.15, 0.62));
     const now = (i: number) => new THREE.Matrix4().multiplyMatrices(ch.skeleton.bones[i].matrixWorld, ch.skeleton.boneInverses[i]);
     if (clip === 'sapu' || clip === 'serok') {

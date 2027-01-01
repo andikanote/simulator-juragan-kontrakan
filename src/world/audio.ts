@@ -8,7 +8,7 @@ export class Ambient {
   private ctx: AudioContext | null = null;
   private out!: GainNode; private white!: AudioBuffer; private brown!: AudioBuffer;
   private loops: Record<'rain' | 'roof' | 'wind' | 'road', Loop> | null = null;
-  private bird = 1; private cricket = 0; private motor = 4; private last: Ambience | null = null;
+  private cricket = 0; private motor = 4; private last: Ambience | null = null;
 
   constructor() {
     // Browser baru mengizinkan suara setelah pemain menyentuh halaman.
@@ -54,23 +54,62 @@ export class Ambient {
     const gust = 0.6 + 0.4 * Math.sin(ctx.currentTime * 0.37) * Math.sin(ctx.currentTime * 0.13 + 1);
     to(loops.wind.gain.gain, 0.42 * a.wind * gust); to(loops.wind.filter.frequency, 220 + 260 * a.wind * gust);
     to(loops.road.gain.gain, (0.07 + 0.4 * near * near) * day);
-    // Burung pagi dan sore, jangkrik malam. Keduanya diam saat hujan.
-    const dry = 1 - Math.min(1, a.rain * 3), sing = dry * Math.max(0, 1 - a.night) * (a.hour < 9.5 ? 1 : a.hour > 15.5 ? 0.6 : 0.25);
-    if ((this.bird -= dt) < 0) { this.bird = (0.8 + Math.random() * 3.5) / Math.max(0.2, sing); if (sing > 0.05) this.chirp(sing); }
+    // Jangkrik malam, diam saat hujan. Kicau burung datang dari burungnya sendiri, lihat burung.ts.
+    const dry = 1 - Math.min(1, a.rain * 3);
+    this.speaker(dt);
     if ((this.cricket -= dt) < 0) { this.cricket = 0.55 + Math.random() * 0.5; const k = dry * a.night; if (k > 0.1) this.trill(k); }
     this.hum(a.engine);
     if ((this.motor -= dt) < 0) { this.motor = 5 + Math.random() * 9; if (day === 1) this.pass(0.03 + near * 0.12); }
   }
 
-  private tone(type: OscillatorType, pan: number) {
+  private tone(type: OscillatorType, pan: number, to: AudioNode = this.out) {
     const ctx = this.ctx!, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner();
-    o.type = type; g.gain.value = 0; p.pan.value = pan; o.connect(g).connect(p).connect(this.out);
+    o.type = type; g.gain.value = 0; p.pan.value = pan; o.connect(g).connect(p).connect(to);
     return { o, g: g.gain, t: ctx.currentTime + 0.02 };
   }
-  private chirp(k: number) {
-    const { o, g, t } = this.tone('sine', Math.random() * 1.6 - 0.8), base = 2300 + Math.random() * 1900, n = 2 + Math.floor(Math.random() * 4), step = 0.09 + Math.random() * 0.07, loud = 0.035 * k * (0.4 + Math.random() * 0.6);
-    for (let i = 0; i < n; i++) { const s = t + i * step; o.frequency.setValueAtTime(base * (1 + Math.random() * 0.15), s); o.frequency.exponentialRampToValueAtTime(base * (0.75 + Math.random() * 0.5), s + step * 0.7); g.setValueAtTime(0, s); g.linearRampToValueAtTime(loud, s + 0.015); g.linearRampToValueAtTime(0, s + step * 0.75); }
+  /** Kicau burung gereja di tempatnya, atau dekut merpati kalau `big`. */
+  bird(x: number, z: number, big: boolean, k: number) {
+    const s = this.spot(x, z, 46); if (!s) return;
+    if (big) return this.coo(s.node, s.k * k);
+    const { o, g, t } = this.tone('sine', 0, s.node), base = 2300 + Math.random() * 1900, n = 2 + Math.floor(Math.random() * 4), step = 0.09 + Math.random() * 0.07, loud = 0.085 * k * s.k * (0.4 + Math.random() * 0.6);
+    for (let i = 0; i < n; i++) { const at = t + i * step; o.frequency.setValueAtTime(base * (1 + Math.random() * 0.15), at); o.frequency.exponentialRampToValueAtTime(base * (0.75 + Math.random() * 0.5), at + step * 0.7); g.setValueAtTime(0, at); g.linearRampToValueAtTime(loud, at + 0.015); g.linearRampToValueAtTime(0, at + step * 0.75); }
     o.start(t); o.stop(t + n * step + 0.05);
+  }
+  private coo(to: AudioNode, k: number) {
+    const { o, g, t } = this.tone('triangle', 0, to); let at = t;
+    for (const [f, long, loud] of [[410, 0.22, 0.6], [470, 0.5, 1], [395, 0.34, 0.7]]) { o.frequency.setValueAtTime(f, at); o.frequency.linearRampToValueAtTime(f * 0.94, at + long); g.setValueAtTime(0, at); g.linearRampToValueAtTime(0.05 * k * loud, at + 0.06); g.linearRampToValueAtTime(0, at + long); at += long + 0.07; }
+    o.start(t); o.stop(at);
+  }
+  /** Klakson sesuai kendaraannya: motor pendek cempreng, mobil dua nada, angkot dua kali pencet. */
+  horn(x: number, z: number, kind: number, long: boolean) {
+    const s = this.spot(x, z, 60); if (!s) return;
+    const ctx = this.ctx!, f = ctx.createBiquadFilter(), t = ctx.currentTime + 0.02, notes = [[415, 523], [466, 587], [505, 640]][kind], beats = long ? [[0, 0.85]] : kind === 1 ? [[0, 0.13], [0.2, 0.28]] : kind === 2 ? [[0, 0.1], [0.17, 0.14]] : [[0, 0.34]];
+    f.type = 'bandpass'; f.frequency.value = kind === 2 ? 1900 : 1250; f.Q.value = 0.5; f.connect(s.node);
+    for (const [at, hold] of beats) for (const n of notes) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = kind === 2 ? 'square' : 'sawtooth'; o.frequency.setValueAtTime(n * 0.96, t + at); o.frequency.linearRampToValueAtTime(n, t + at + 0.03);
+      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.17 * s.k, t + at + 0.012); g.gain.setValueAtTime(0.17 * s.k, t + at + hold); g.gain.linearRampToValueAtTime(0, t + at + hold + 0.05); o.connect(g).connect(f); o.start(t + at); o.stop(t + at + hold + 0.08);
+    }
+  }
+  private call: { src: AudioBufferSourceNode; g: GainNode; p: StereoPannerNode; x: number; z: number; end: number } | null = null;
+  private due: { x: number; z: number; at: number } | null = null;
+  /** Adzan dari pengeras suara musala. Terdengar ke seluruh kampung, makin keras di dekatnya, dan ikut berhenti saat permainan dijeda. */
+  adzan(x: number, z: number) { this.load(['adzan']); this.due = { x, z, at: 0 }; }
+  stopAdzan() { this.due = null; const c = this.call; if (!c || !this.ctx) return; this.call = null; const t = this.ctx.currentTime; c.g.gain.cancelScheduledValues(t); c.g.gain.setTargetAtTime(0, t, 0.5); c.src.stop(t + 2.5); }
+  get azanOn() { return !!this.call; }
+  private speaker(dt: number) {
+    const ctx = this.ctx!, { due } = this;
+    if (due) {
+      const clip = this.clips.get('adzan'); due.at += dt; if (!clip) this.load(['adzan']);
+      // Rekamannya masih dimuat: dimulai begitu siap, asalkan belum lama lewat.
+      if (due.at > 20) this.due = null;
+      else if (clip) {
+        this.due = null; this.stopAdzan(); const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner(), echo = ctx.createDelay(1), back = ctx.createGain(), wet = ctx.createGain();
+        src.buffer = clip; low.type = 'highpass'; low.frequency.value = 260; high.type = 'lowpass'; high.frequency.value = 4300; g.gain.value = 0; echo.delayTime.value = 0.31; back.gain.value = 0.28; wet.gain.value = 0.3;
+        src.connect(low).connect(high).connect(g); g.connect(p); g.connect(echo); echo.connect(back).connect(echo); echo.connect(wet).connect(p); p.connect(this.out); src.start();
+        const one = { src, g, p, x: due.x, z: due.z, end: ctx.currentTime + clip.duration }; this.call = one; src.onended = () => { if (this.call === one) this.call = null; setTimeout(() => p.disconnect(), 3000); };
+      }
+    }
+    const c = this.call; if (!c) return; const near = this.from(c.x, c.z, 150); c.g.gain.setTargetAtTime(0.16 + near.k * 0.62, ctx.currentTime, 0.3); c.p.pan.setTargetAtTime(near.pan * 0.7, ctx.currentTime, 0.2);
   }
   private trill(k: number) {
     const { o, g, t } = this.tone('sine', Math.random() * 1.8 - 0.9), loud = 0.012 * k * (0.4 + Math.random() * 0.6);

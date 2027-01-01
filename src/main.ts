@@ -1,3 +1,8 @@
+import { berikutnya, jadwal, jamText } from './sim/sholat';
+import { SHOPS, shopIds, shopOf } from './sim/usaha';
+import { Burung } from './world/burung';
+import { ownerCar } from './world/garasi';
+import { OwnedShops, SHOP_X } from './world/toko';
 import * as THREE from 'three';
 import economy from './data/economy.json';
 import { load, save } from './save';
@@ -30,7 +35,7 @@ import { Splash } from './world/splash';
 import { Sky } from './world/sky';
 import { Vegetation } from './world/vegetation';
 import { Weather, type WeatherMode } from './world/weather';
-import { HOME, PLOTS, START, STREET, at as pointAt, doorSpots, evidenceAt, height, knockAt } from './world/layout';
+import { HOME, MASJID, PLOTS, START, STREET, at as pointAt, doorSpots, evidenceAt, height, knockAt } from './world/layout';
 import { Ambient } from './world/audio';
 import { Player, VIEWS, pushOut, slab, type View } from './world/player';
 import { designPhoto, itemPhoto, roomPhoto } from './world/room';
@@ -103,6 +108,13 @@ const ambient = new Ambient();
 player.onStep = (...a) => { water.foot(...a); ambient.step(a[5]); };
 weather.onThunder = (d) => ambient.thunder(d);
 crowd.onShout = (x, z) => ambient.ting(x, z);
+crowd.onHorn = (x, z, kind, long) => { if (ui.panel?.kind !== 'title' && !fast) ambient.horn(x, z, kind, long); };
+/** Burung di kabel, tiang, dan halaman. Yang di tanah kaget kalau didekati. */
+const birds = new Burung(scene, life.world.free, height);
+birds.onCall = (x, z, big, loud) => { if (ui.panel?.kind !== 'title' && !fast) ambient.bird(x, z, big, loud); };
+ownerCar(scene);
+const owned = new OwnedShops(scene);
+life.onAzan = (j) => { ambient.adzan(MASJID.x, MASJID.z); ui.toast(`Adzan ${j.name}, ${jamText(j.hour)}. Warga berangkat ke Musala Al-Ikhlas.`); };
 const visitors = new Visitors(scene, kampung.colliders, height);
 visitors.onStep = (...a) => water.foot(...a);
 const sites = new Sites(scene, kampung.mats, kampung.colliders);
@@ -279,6 +291,8 @@ function target(): Target | null {
     const cx = THREE.MathUtils.clamp(x, p.x - p.w / 2, p.x + p.w / 2), cz = THREE.MathUtils.clamp(z, p.z - p.d / 2, p.z + p.d / 2);
     consider(cx, cz, 1.7, { text: b ? 'Lihat pembangunan' : 'Bangun kontrakan di sini', go: () => ui.openPlot(i) });
   });
+  consider(MASJID.x, 37.6, 1.6, { text: 'Lihat jadwal salat', go: () => { const next = berikutnya(state.day, state.hour); ui.toast(`${jadwal(state.day).map((j) => `${j.name} ${jamText(j.hour)}`).join(', ')}. Berikutnya ${next.name}.`); } });
+  for (const id of shopIds) consider(SHOP_X[id], 36.1, 2, { text: shopOf(state, id) ? `Cek usaha ${SHOPS[id].name}` : `Lihat ${SHOPS[id].name}, dijual`, go: () => ui.open({ kind: 'phone', app: 'usaha' }) });
   consider(kampung.door.x, kampung.door.z, 2.6, { text: 'Masuk rumah', go: () => ui.open({ kind: 'home' }) });
   return best;
 }
@@ -289,10 +303,9 @@ addEventListener('keydown', (e) => {
   if (ui.panel?.kind === 'pause') { if (/^(Escape|Space|Enter|Key[WASD]|Arrow\w+)$/.test(e.code)) { e.preventDefault(); ui.close(); } return; }
   if (e.code === 'Escape') { if (fast || waiting) ui.act('stopfast'); else if (ui.panel) ui.close(); else ui.act('pause'); }
   else if (e.code === 'KeyI' && inspector) { inspector.toggle(e.shiftKey); }
-  else if (e.code === 'KeyB') { if (ui.panel?.kind === 'book') ui.close(); else if (!ui.panel) ui.act('book'); }
-  else if (e.code === 'KeyM' && (!ui.panel || ui.panel.kind === 'map')) { if (ui.panel) ui.close(); else ui.act('map'); }
-  else if (e.code === 'KeyT' && (!ui.panel || ui.panel.kind === 'shop')) { if (ui.panel) ui.close(); else ui.act('shop'); }
-  else if (e.code === 'KeyP' && (!ui.panel || ui.panel.kind === 'phone')) { if (ui.panel) ui.close(); else ui.act('phone'); }
+  // B, M, T, dan P juga berpindah antar aplikasi selama handphone terbuka.
+  else if (/^Key[BMTP]$/.test(e.code) && (!ui.panel || (ui.live && ui.panel.kind !== 'door'))) { const app = { KeyB: 'book', KeyM: 'map', KeyT: 'shop', KeyP: 'phone' }[e.code]!; if (ui.panel?.kind === app) ui.close(); else ui.act(app); }
+  else if (e.code === 'KeyF') ui.act('full');
   else if (e.code === 'KeyN' && (!ui.panel || ui.panel.kind === 'wait')) { if (ui.panel) ui.close(); else ui.act('wait'); }
   else if (ui.panel) { if (/^Digit[1-9]$/.test(e.code)) ui.pick(+e.code.slice(5)); return; }
   else if (e.code === 'KeyC') { if (!fast) player.setView(VIEWS[(VIEWS.indexOf(player.view) + 1) % VIEWS.length]); }
@@ -472,6 +485,8 @@ const speed = { now: 0, low: 0, goal: 30, rest: false };
 function step(dt: number, real = dt) {
   time += dt;
   const title = ui.panel?.kind === 'title';
+  // Membuka handphone tidak menghentikan waktu. Panel lain, misalnya obrolan dan jeda, tetap menahannya.
+  const running = !ui.panel || ui.live;
   if (ui.panel) endWait();
   if (!ui.panel && fast) {
     fastClock += dt;
@@ -479,9 +494,9 @@ function step(dt: number, real = dt) {
       fastClock = 0;
       if (nextDay()) { state.hour = 16; fast = false; }
     }
-  } else if (!ui.panel) {
+  } else if (running) {
     const left = (waiting - state.day) * 24 - state.hour;
-    const { arrived, midnight } = sim.advanceClock(state, waiting ? Math.max(0, Math.min(left, dt / economy.waitSecondsPerHour)) : (real * economy.clockSpeed[clockPace]) / 3600);
+    const { arrived, midnight } = sim.advanceClock(state, waiting ? Math.max(0, Math.min(left, dt / economy.waitSecondsPerHour)) : (real * Math.min(life.jamaah.clockLimit, economy.clockSpeed[clockPace])) / 3600);
     const stop = midnight && nextDay();
     let news = false;
     for (const e of kontrakin.tick(state)) { ui.event(e); news = true; }
@@ -490,7 +505,7 @@ function step(dt: number, real = dt) {
   }
   const hour = title ? 17.35 : fast ? frozen : state.hour, clock = state.day + (fast ? fastClock / economy.secondsPerDayFast : state.hour / 24);
   const now = built = built - clock < 1 ? Math.max(built, clock) : clock;
-  if (!title && !ui.panel) {
+  if (!title && running) {
     const e = sim.tickBuild(state, now);
     if (e) { ui.event(e); persist(); if (e.kind === 'selesai') endWait(); if (e.kind === 'selesai' && fast) { fast = false; state.hour = 16; } }
   }
@@ -521,6 +536,11 @@ function step(dt: number, real = dt) {
   player.movers = [...crowd.solids(player.pos), ...commute.solids(player.pos), ...[...visitors.bodies.map((b) => b.pos), ...sites.men.filter((m) => m.y < 1)].map((p) => person(p.x, p.z))];
   player.update(dt, !ui.panel && !fast);
   crowd.residents = commute.inside; crowd.talking = ui.panel?.kind === 'bakso' ? ui.panel.order.seller : -1;
+  crowd.quick = title || fast || !!waiting; crowd.pace = economy.clockSpeed[clockPace] / economy.clockSpeed.x1; if (crowd.quick && ambient.azanOn) ambient.stopAdzan();
+  const ibadah = life.jamaah.tahap !== 'sepi' || Math.abs(player.pos.x - MASJID.x) < 3.6 && player.pos.z > 38;
+  if (kampung.room?.update(dt, (hour > 3.8 && hour < 21) || ibadah)) shade = true;
+  birds.update(dt, hour, weather.rain, player.pos, [...visitors.bodies.map((b) => b.pos), ...crowd.walking]);
+  owned.sync(state);
   crowd.update(dt, hour, player.pos, height, weather.rain, water, cam, LEVELS[level].far, title ? 1 : state.day);
   inspector?.update(cam, crowd.people);
   if (weather.rain > 0.02) shelter.move([...crowd.covers(cam.position), ...commute.covers(cam.position)], cam.position);
@@ -618,4 +638,4 @@ renderer.setAnimationLoop(frame);
 reveal();
 
 // Pegangan untuk menguji di browser saat pengembangan, tidak ikut ke versi rilis.
-if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, life, inspector, commute, flag, doors, doorSpots, ambient, plants, sky, set time(v: number) { time = v; }, plotAt, scene, cam, prepass, governor } });
+if (import.meta.env.DEV) Object.assign(window, { game: { get state() { return state; }, sim, ui, player, renderer, step, frames, setQuality, fit, U, weather, water, visitors, sites, crowd, life, inspector, commute, flag, doors, doorSpots, ambient, plants, sky, birds, kampung, set time(v: number) { time = v; }, plotAt, scene, cam, prepass, governor } });

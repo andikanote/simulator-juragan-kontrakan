@@ -40,6 +40,6 @@ export class Prepass {
   static fits(mesh: THREE.Mesh): boolean {
     if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || Array.isArray(mesh.material) || !mesh.visible) return false;
     const m = mesh.material as THREE.MeshStandardMaterial;
-    return m.isMeshStandardMaterial && m.side === THREE.FrontSide && !m.transparent && m.alphaTest === 0 && m.depthWrite && !m.userData.sway && mesh.matrixWorld.determinant() > 0;
+    return m.isMeshStandardMaterial && m.side === THREE.FrontSide && !m.transparent && m.alphaTest === 0 && m.depthWrite && !m.userData.sway && !m.userData.hole && mesh.matrixWorld.determinant() > 0;
   }
 }
